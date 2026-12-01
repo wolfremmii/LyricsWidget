@@ -8,6 +8,7 @@ DEFAULTS, FIELDS (поля для окна настроек), EDIT_KEYS (что 
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes
 import sys
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
@@ -17,9 +18,17 @@ from PySide6.QtWidgets import QMenu, QWidget
 from ..common import APP_NAME
 
 IS_WIN = sys.platform == "win32"
+WM_WINDOWPOSCHANGING = 0x0046
+SWP_NOZORDER = 0x0004
 HWND_BOTTOM = 1
 GRIP = 22.0          # размер зоны «уголка» в базовых координатах
 MIN_SIZE, MAX_SIZE = 0.5, 2.0
+
+
+class _WINDOWPOS(ctypes.Structure):
+    _fields_ = [("hwnd", ctypes.c_void_p), ("hwndInsertAfter", ctypes.c_void_p),
+                ("x", ctypes.c_int), ("y", ctypes.c_int), ("cx", ctypes.c_int), ("cy", ctypes.c_int),
+                ("flags", ctypes.c_uint)]
 
 
 # общие для всех типов настройки
@@ -94,9 +103,10 @@ class BaseWidget(QWidget):
         if cfg.get("layer") == "top" or editing:  # во время редактирования — поверх, чтобы было видно
             f |= Qt.WindowStaysOnTopHint
         else:
-            # на рабочем столе: под всеми окнами и не перехватывает фокус. Qt сам держит такое окно
-            # внизу (подменяет hwndInsertAfter в WM_WINDOWPOSCHANGING), даже после клика по нему.
-            f |= Qt.WindowStaysOnBottomHint | Qt.WindowDoesNotAcceptFocus
+            # на рабочем столе: под окнами и не перехватывает фокус. «Внизу» держим сами в nativeEvent,
+            # а не флагом Qt WindowStaysOnBottomHint: Qt прижимает такое окно вниз всегда, и после
+            # Win+D его закрывает слой рабочего стола (WorkerW), а поднять его над ним нельзя.
+            f |= Qt.WindowDoesNotAcceptFocus
         return f
 
     @property
@@ -105,8 +115,39 @@ class BaseWidget(QWidget):
 
     @property
     def pinned_bottom(self) -> bool:
-        # во время редактирования виджет временно поверх всего, чтобы его было видно
-        return self.on_desktop and not self.editing
+        # во время редактирования виджет временно поверх всего, чтобы его было видно;
+        # когда на переднем плане рабочий стол (Win+D) — стоит прямо над ним, см. raise_above_desktop
+        return self.on_desktop and not self.editing and not self.manager.desktop_shown
+
+    def nativeEvent(self, event_type, message):
+        # Держим окно внизу: Windows поднимает его при клике, а мы подменяем место в z-порядке.
+        if IS_WIN and self.pinned_bottom:
+            try:
+                msg = ctypes.wintypes.MSG.from_address(int(message))
+                if msg.message == WM_WINDOWPOSCHANGING and msg.lParam:
+                    wp = _WINDOWPOS.from_address(msg.lParam)
+                    if not (wp.flags & SWP_NOZORDER):
+                        wp.hwndInsertAfter = HWND_BOTTOM
+            except Exception:
+                pass
+        return False, 0
+
+    def raise_above_desktop(self, desktop_hwnd):
+        """Win+D поднимает слой рабочего стола над всеми окнами. Ставим виджет сразу над ним —
+        не выше остальных окон, так что обычный клик по рабочему столу ничего не перекрывает."""
+        if not IS_WIN or not self.isVisible() or not self.on_desktop or self.editing:
+            return
+        u32 = ctypes.windll.user32
+        u32.GetWindow.restype = ctypes.c_void_p
+        u32.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        hwnd = int(self.winId())
+        prev = u32.GetWindow(ctypes.c_void_p(desktop_hwnd), 3)  # GW_HWNDPREV — окно над рабочим столом
+        if prev == hwnd:
+            return
+        sw = u32.SetWindowPos
+        sw.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                       ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+        sw(hwnd, ctypes.c_void_p(prev or 0), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # над рабочим столом
 
     def apply_layer(self):
         geo, vis = self.geometry(), self.isVisible()
@@ -126,9 +167,12 @@ class BaseWidget(QWidget):
         sw = ctypes.windll.user32.SetWindowPos
         sw.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
                        ctypes.c_int, ctypes.c_int, ctypes.c_uint]
-        if self.pinned_bottom:
+        if self.on_desktop and not self.editing:
             sw(hwnd, ctypes.c_void_p(-2), 0, 0, 0, 0, flags)          # HWND_NOTOPMOST
-            sw(hwnd, ctypes.c_void_p(HWND_BOTTOM), 0, 0, 0, 0, flags)
+            if self.manager.desktop_shown:
+                self.raise_above_desktop(self.manager.desktop_hwnd)
+            else:
+                sw(hwnd, ctypes.c_void_p(HWND_BOTTOM), 0, 0, 0, 0, flags)
         else:
             sw(hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, flags)          # HWND_TOPMOST
 

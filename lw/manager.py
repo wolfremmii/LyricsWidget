@@ -46,6 +46,8 @@ class Manager(QObject):
         self.settings = None
         self.editor = None
         self.editing_wid = None
+        self.desktop_shown = False     # на переднем плане рабочий стол (Win+D) — см. _watch_desktop
+        self.desktop_hwnd = None
         self.last_state = TrackState(stamp=time.monotonic())
         self.last_cover = ((), None)
         self.last_lyrics = ((), Lyrics("none"))
@@ -67,6 +69,10 @@ class Manager(QObject):
 
         self._save_timer = QTimer(self, singleShot=True, interval=400)
         self._save_timer.timeout.connect(self.save_now)
+
+        # Win+D: следим, не стал ли рабочий стол активным окном (дёшево: одно WinAPI раз в 150 мс)
+        self._desk_timer = QTimer(self, interval=150)
+        self._desk_timer.timeout.connect(self._watch_desktop)
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -200,6 +206,8 @@ class Manager(QObject):
         if self.tray:
             self.tray.show()
         self.worker.start()
+        if system.IS_WIN:
+            self._desk_timer.start()
         if not self.readonly:
             system.refresh_autostart()
             threading.Thread(target=lyrics.enforce_cache_limit, daemon=True).start()
@@ -252,6 +260,18 @@ class Manager(QObject):
         win = self.windows.get(wid)
         if win is not None:
             win.run_action(action)
+
+    def _watch_desktop(self):
+        desk = system.foreground_desktop()
+        shown = desk is not None
+        if shown == self.desktop_shown and desk == self.desktop_hwnd:
+            return
+        self.desktop_shown, self.desktop_hwnd = shown, desk
+        for w in self.windows.values():
+            if shown:
+                w.raise_above_desktop(desk)
+            else:
+                w._sync_z_order()  # обратно вниз, под окна
 
     # ───────────── трек ─────────────
     def _on_state(self, st):

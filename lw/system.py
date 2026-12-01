@@ -156,6 +156,23 @@ def remove_shortcuts():
 
 # ───────────────────────────── окна ─────────────────────────────
 
+DESKTOP_CLASSES = ("WorkerW", "Progman")
+
+
+def foreground_desktop():
+    """hwnd рабочего стола, если сейчас на переднем плане он (после Win+D или клика по пустому
+    месту рабочего стола), иначе None."""
+    if not IS_WIN:
+        return None
+    u32 = ctypes.windll.user32
+    u32.GetForegroundWindow.restype = ctypes.c_void_p
+    h = u32.GetForegroundWindow()
+    if not h:
+        return None
+    buf = ctypes.create_unicode_buffer(64)
+    u32.GetClassNameW(ctypes.c_void_p(h), buf, 64)
+    return h if buf.value in DESKTOP_CLASSES else None
+
 def dark_title_bar(widget):
     if not IS_WIN:
         return
