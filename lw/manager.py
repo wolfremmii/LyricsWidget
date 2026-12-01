@@ -1,0 +1,358 @@
+"""Manager: один источник трека на все виджеты, окна по конфигу, трей, настройки, первый запуск."""
+from __future__ import annotations
+
+import getpass
+import threading
+import time
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from . import lyrics, system
+from .common import APP_NAME, GENERAL_DEFAULTS, load_config, log, save_config
+from .draw import app_icon
+from .lyrics import Lyrics
+from .media import TrackState
+from .widgets import WIDGET_TYPES
+
+SERVER_NAME = f"{APP_NAME}-{getpass.getuser()}"
+
+
+def notify_running_instance(message: bytes = b"settings") -> bool:
+    """Если приложение уже запущено — попросить его открыть настройки и вернуть True."""
+    sock = QLocalSocket()
+    sock.connectToServer(SERVER_NAME)
+    if not sock.waitForConnected(400):
+        return False
+    sock.write(message)
+    sock.flush()
+    sock.waitForBytesWritten(400)
+    sock.disconnectFromServer()
+    return True
+
+
+class Manager(QObject):
+    def __init__(self, app: QApplication, demo: bool = False, demo_cover: str | None = None,
+                 readonly: bool = False):
+        super().__init__()
+        self.app = app
+        self.demo = demo
+        self.readonly = demo or readonly   # проверочный запуск: ничего не сохраняем и не настраиваем
+        self.cfg = {"version": 2, "general": dict(GENERAL_DEFAULTS, first_run_done=True),
+                    "widgets": []} if demo else load_config()
+        self.general = self.cfg["general"]
+        self.windows: dict = {}
+        self.settings = None
+        self.editor = None
+        self.editing_wid = None
+        self.last_state = TrackState(stamp=time.monotonic())
+        self.last_cover = ((), None)
+        self.last_lyrics = ((), Lyrics("none"))
+
+        self._normalize()
+        lyrics.set_cache_limit(self.general.get("cache_limit_mb", 0))
+
+        if demo:
+            from .media import DemoWorker
+            self.worker = DemoWorker(demo_cover)
+        else:
+            from .media import MediaWorker
+            self.worker = MediaWorker(self.general)
+        self.worker.state_changed.connect(self._on_state)
+        self.worker.cover_changed.connect(self._on_cover)
+        self.worker.lyrics_changed.connect(self._on_lyrics)
+        self.worker.failed.connect(self._on_failed)
+        app.aboutToQuit.connect(self.worker.stop)
+
+        self._save_timer = QTimer(self, singleShot=True, interval=400)
+        self._save_timer.timeout.connect(self.save_now)
+
+        self.tray = None
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = QSystemTrayIcon(app_icon(), self)
+            self.tray.setToolTip(APP_NAME)
+            self.tray_menu = QMenu()
+            self.tray_menu.aboutToShow.connect(self._fill_tray_menu)
+            self.tray.setContextMenu(self.tray_menu)
+            self.tray.activated.connect(self._tray_click)
+
+        self.server = None
+        if not self.readonly:
+            self.server = QLocalServer(self)
+            QLocalServer.removeServer(SERVER_NAME)
+            if self.server.listen(SERVER_NAME):
+                self.server.newConnection.connect(self._on_connection)
+            else:
+                log("local server error:", self.server.errorString())
+
+    # ───────────── конфиг ─────────────
+    def _normalize(self):
+        used = set()
+        for w in self.cfg["widgets"]:
+            cls = WIDGET_TYPES.get(w.get("type"))
+            if cls is None:
+                continue  # неизвестный тип (из будущей версии) — не трогаем
+            for k, v in cls.defaults().items():
+                w.setdefault(k, v)
+            if not w.get("id") or w["id"] in used:
+                w["id"] = self._new_id()
+            used.add(w["id"])
+        if not self.cfg["widgets"]:
+            self.cfg["widgets"].append(self._new_widget_cfg("now_playing"))
+
+    def _new_id(self) -> str:
+        ids = {w.get("id") for w in self.cfg["widgets"]}
+        n = 1
+        while f"w{n}" in ids:
+            n += 1
+        return f"w{n}"
+
+    def _new_widget_cfg(self, type_name: str) -> dict:
+        cls = WIDGET_TYPES[type_name]
+        w = cls.defaults()
+        w["id"] = self._new_id()
+        w["type"] = type_name
+        same = [x for x in self.cfg["widgets"] if x.get("type") == type_name]
+        if same:
+            w["name"] = f"{cls.TITLE} {len(same) + 1}"
+        return w
+
+    def widget_cfg(self, wid: str) -> dict | None:
+        return next((w for w in self.cfg["widgets"] if w.get("id") == wid), None)
+
+    def save_later(self):
+        if not self.readonly:
+            self._save_timer.start()
+
+    def save_now(self):
+        if not self.readonly:
+            save_config(self.cfg)
+
+    def set_value(self, wid: str, key: str, value, source=None):
+        """Изменить настройку виджета и применить сразу. source — окно, откуда пришло изменение
+        (его не пересобираем, чтобы не сбить ползунок под мышкой)."""
+        w = self.widget_cfg(wid)
+        if w is None or w.get(key) == value:
+            return
+        w[key] = value
+        if key == "enabled":
+            if not value and wid == self.editing_wid:
+                self.stop_editing()
+            self._sync_window(w)
+        elif wid in self.windows:
+            self.windows[wid].apply_config(key)
+        self.notify(wid, source)
+
+    def notify(self, wid: str, source=None):
+        """Настройки виджета поменялись — сохранить и обновить открытые окна настроек/редактора."""
+        self.save_later()
+        for view in (self.settings, self.editor):
+            if view is not None and view is not source:
+                view.refresh(wid)
+        self.editor_follow()
+
+    # ───────────── режим редактирования ─────────────
+    def edit_widget(self, wid: str):
+        w = self.widget_cfg(wid)
+        if w is None:
+            return
+        self.stop_editing()
+        if not w.get("enabled", True):
+            self.set_value(wid, "enabled", True)
+        win = self.windows.get(wid)
+        if win is None:
+            return
+        from .editor import EditPanel
+        self.editing_wid = wid
+        win.set_editing(True)
+        self.editor = EditPanel(self, wid)
+        self.editor.follow()
+        self.editor.show()
+        self.editor.raise_()
+        self.editor.activateWindow()
+
+    def stop_editing(self):
+        if self.editor is not None:
+            ed, self.editor = self.editor, None
+            ed.hide()
+            ed.deleteLater()
+        wid, self.editing_wid = self.editing_wid, None
+        if wid in self.windows:
+            self.windows[wid].set_editing(False)
+            self.save_later()
+
+    def editor_follow(self):
+        if self.editor is not None:
+            self.editor.follow()
+
+    def set_general(self, key: str, value):
+        self.general[key] = value
+        if key == "cache_limit_mb":
+            lyrics.set_cache_limit(value)
+            lyrics.enforce_cache_limit()
+        self.save_later()
+
+    # ───────────── окна ─────────────
+    def start(self):
+        for w in self.cfg["widgets"]:
+            self._sync_window(w)
+        if self.tray:
+            self.tray.show()
+        self.worker.start()
+        if not self.readonly:
+            system.refresh_autostart()
+            threading.Thread(target=lyrics.enforce_cache_limit, daemon=True).start()
+            if self.general.get("first_run_done"):
+                threading.Thread(target=system.refresh_icon_and_shortcuts, daemon=True).start()
+            QTimer.singleShot(0, self._first_run)
+
+    def _sync_window(self, w: dict):
+        wid = w["id"]
+        cls = WIDGET_TYPES.get(w.get("type"))
+        if w.get("enabled", True) and cls is not None:
+            if wid not in self.windows:
+                win = cls(w, self)
+                win.on_cover(self.last_cover)
+                win.on_lyrics(self.last_lyrics)
+                win.on_state(self.last_state)
+                self.windows[wid] = win
+                win.show()
+        elif wid in self.windows:
+            win = self.windows.pop(wid)
+            win.hide()
+            win.deleteLater()
+
+    def add_widget(self, type_name: str = "now_playing") -> str:
+        w = self._new_widget_cfg(type_name)
+        first = next(iter(self.windows.values()), None)
+        if first is not None:  # чуть сдвинуть, чтобы не лёг ровно поверх первого
+            r = first.card_rect()
+            w["x"], w["y"] = r.x() - 40, r.y() + 40
+        self.cfg["widgets"].append(w)
+        self._sync_window(w)
+        self.save_later()
+        return w["id"]
+
+    def remove_widget(self, wid: str):
+        w = self.widget_cfg(wid)
+        if w is None:
+            return
+        if wid == self.editing_wid:
+            self.stop_editing()
+        w["enabled"] = False
+        self._sync_window(w)
+        self.cfg["widgets"].remove(w)
+        self.save_later()
+
+    def run_action(self, wid: str, action: str):
+        if action == "edit_on_screen":
+            self.edit_widget(wid)
+            return
+        win = self.windows.get(wid)
+        if win is not None:
+            win.run_action(action)
+
+    # ───────────── трек ─────────────
+    def _on_state(self, st):
+        self.last_state = st
+        for w in self.windows.values():
+            w.on_state(st)
+
+    def _on_cover(self, payload):
+        self.last_cover = payload
+        for w in self.windows.values():
+            w.on_cover(payload)
+
+    def _on_lyrics(self, payload):
+        self.last_lyrics = payload
+        for w in self.windows.values():
+            w.on_lyrics(payload)
+
+    def _on_failed(self, msg):
+        for w in self.windows.values():
+            w.on_failed(msg)
+
+    def command(self, name, *args):
+        self.worker.command(name, *args)
+
+    def reload_lyrics(self, st):
+        self.worker.reload_lyrics(st)
+
+    def session_ids(self) -> list:
+        return list(getattr(self.worker, "session_ids", []) or [])
+
+    # ───────────── трей, настройки, выход ─────────────
+    def _tray_click(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self.open_settings()
+
+    def _fill_tray_menu(self):
+        m = self.tray_menu
+        m.clear()
+        m.addAction("Настройки…", self.open_settings)
+        widgets = [w for w in self.cfg["widgets"] if w.get("type") in WIDGET_TYPES]
+        if self.editing_wid:
+            m.addAction("✓  Готово — выйти из редактирования", self.stop_editing)
+        elif len(widgets) == 1:
+            m.addAction("✎  Редактировать виджет", lambda: self.edit_widget(widgets[0]["id"]))
+        elif widgets:
+            sub = m.addMenu("✎  Редактировать")
+            for w in widgets:
+                sub.addAction(w.get("name") or w["id"], lambda _=False, i=w["id"]: self.edit_widget(i))
+        hidden = not any(w.isVisible() for w in self.windows.values())
+        m.addAction("Показать виджеты" if hidden else "Спрятать виджеты", self.toggle_all)
+        m.addSeparator()
+        m.addAction("Выход", self.quit)
+
+    def toggle_all(self):
+        wins = list(self.windows.values())
+        show = not any(w.isVisible() for w in wins)
+        for w in wins:
+            w.setVisible(show)
+
+    def open_settings(self, select: str | None = None):
+        from .settings import SettingsWindow
+        if self.settings is None:
+            self.settings = SettingsWindow(self)
+        self.settings.open(select)
+
+    def _on_connection(self):
+        sock = self.server.nextPendingConnection()
+        if sock is None:
+            return
+
+        def read():
+            if b"settings" in bytes(sock.readAll().data()):
+                self.open_settings()
+                for w in self.windows.values():
+                    w.show()
+
+        sock.readyRead.connect(read)
+        sock.disconnected.connect(sock.deleteLater)
+
+    def quit(self):
+        self.stop_editing()
+        self.save_now()
+        if self.tray:
+            self.tray.hide()
+        self.app.quit()
+
+    # ───────────── первый запуск ─────────────
+    def _first_run(self):
+        if self.general.get("first_run_done"):
+            return
+        log("first run: autostart + shortcuts")
+        try:
+            system.set_autostart(True)
+        except Exception as e:
+            log("autostart error:", e)
+        self.general["first_run_done"] = True
+        self.save_now()
+        threading.Thread(target=system.create_shortcuts, daemon=True).start()
+        if self.tray:
+            QTimer.singleShot(1200, lambda: self.tray.showMessage(
+                APP_NAME,
+                "Виджет запущен и будет стартовать вместе с Windows.\n"
+                "Ярлыки — в «Пуске» и на рабочем столе. Настройки — клик по ноте в трее.",
+                app_icon(), 8000))
