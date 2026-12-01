@@ -11,8 +11,8 @@ import ctypes
 import ctypes.wintypes
 import sys
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QMenu, QWidget
 
 from ..common import APP_NAME
@@ -193,16 +193,41 @@ class BaseWidget(QWidget):
             v = self.cfg.get("size")
         return float(v or 1.0)
 
+    def avail_rect(self, pt=None) -> QRect:
+        """Рабочая область экрана (без панели задач): под точкой pt, иначе экран окна."""
+        scr = (QGuiApplication.screenAt(pt) if pt is not None else None) or self.screen() \
+            or QGuiApplication.primaryScreen()
+        return scr.availableGeometry()
+
     @property
     def k(self) -> float:
-        return self.base_scale() * self.cur_size()
+        # размер не больше экрана: иначе часть виджета неизбежно окажется за краем
+        bs = self.base_scale()
+        g = self.avail_rect()
+        fit = min(g.width() / (self.BASE_W * bs), g.height() / (self.BASE_H * bs))
+        return bs * min(self.cur_size(), fit)
+
+    @staticmethod
+    def clamp_into(r: QRect, g: QRect) -> QRect:
+        """Сдвинуть прямоугольник внутрь области g (если больше — прижать к левому верхнему углу)."""
+        r = QRect(r)
+        r.moveLeft(max(g.left(), min(r.left(), g.right() - r.width() + 1)))
+        r.moveTop(max(g.top(), min(r.top(), g.bottom() - r.height() + 1)))
+        return r
 
     def showEvent(self, e):
         super().showEvent(e)
         self._sync_z_order()
         if not self._screen_hooked and self.windowHandle():
-            self.windowHandle().screenChanged.connect(lambda _s: self.apply_geometry())
+            self.windowHandle().screenChanged.connect(self._on_screen_changed)
             self._screen_hooked = True
+
+    def _on_screen_changed(self, _screen):
+        # перетаскивают на другой монитор — пересчитаем, когда отпустят (иначе окно прыгнет назад)
+        if self.press:
+            self._relayout_after_drag = True
+        else:
+            self.apply_geometry()
 
     def moveEvent(self, e):
         super().moveEvent(e)
@@ -265,6 +290,10 @@ class BaseWidget(QWidget):
         grow_h = (g.height() + dy) / g.height()
         grow = grow_w if abs(dx) * self.BASE_H >= abs(dy) * self.BASE_W else grow_h
         size = min(MAX_SIZE, max(MIN_SIZE, round(self.press["start_size"] * grow, 2)))
+        # не растём за край экрана: левый верхний угол стоит, правый нижний — до края рабочей области
+        a, bs = self.avail_rect(), self.base_scale()
+        fit = min((a.right() - g.left() + 1) / (self.BASE_W * bs), (a.bottom() - g.top() + 1) / (self.BASE_H * bs))
+        size = max(MIN_SIZE, min(size, int(fit * 100) / 100))
         if size != self.cur_size():
             self.cfg[self.size_key()] = size
             self.apply_geometry()
@@ -347,7 +376,9 @@ class BaseWidget(QWidget):
             if not self.press["moved"] and d.manhattanLength() > 5:
                 self.press["moved"] = True
             if self.press["moved"] and self.draggable(self.press["target"]):
-                self.move(self.press["win"] + d)
+                # внутри рабочей области экрана под курсором (на другой монитор перетащить можно)
+                r = QRect(self.press["win"] + d, self.size())
+                self.move(self.clamp_into(r, self.avail_rect(QCursor.pos())).topLeft())
         else:
             if self.edit_hit(e.position()) == "grip":
                 self.setCursor(Qt.SizeFDiagCursor)
@@ -362,6 +393,9 @@ class BaseWidget(QWidget):
             self.manager.notify(self.cfg["id"])
         elif pr["moved"] and self.draggable(pr["target"]):
             self.on_dragged()
+            if getattr(self, "_relayout_after_drag", False):  # переехали на другой монитор
+                self._relayout_after_drag = False
+                self.apply_geometry()
             self.manager.notify(self.cfg["id"])
         else:
             self.on_click(pr["target"], e.position())

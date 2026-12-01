@@ -70,6 +70,15 @@ class Manager(QObject):
         self._save_timer = QTimer(self, singleShot=True, interval=400)
         self._save_timer.timeout.connect(self.save_now)
 
+        # экраны поменялись (монитор отключили, сменили разрешение, передвинули панель задач) —
+        # вернуть виджеты в пределы экрана
+        self._relayout_timer = QTimer(self, singleShot=True, interval=300)
+        self._relayout_timer.timeout.connect(self._relayout_all)
+        app.screenAdded.connect(self._watch_screen)
+        app.screenRemoved.connect(lambda _s: self._relayout_timer.start())
+        for scr in app.screens():
+            self._watch_screen(scr)
+
         # Win+D: следим, не стал ли рабочий стол активным окном (дёшево: одно WinAPI раз в 150 мс)
         self._desk_timer = QTimer(self, interval=150)
         self._desk_timer.timeout.connect(self._watch_desktop)
@@ -260,6 +269,17 @@ class Manager(QObject):
         win = self.windows.get(wid)
         if win is not None:
             win.run_action(action)
+
+    def _watch_screen(self, scr):
+        scr.availableGeometryChanged.connect(lambda _g: self._relayout_timer.start())
+        scr.geometryChanged.connect(lambda _g: self._relayout_timer.start())
+        self._relayout_timer.start()
+
+    def _relayout_all(self):
+        for w in self.windows.values():
+            if not w.press:
+                w.apply_geometry()
+        self.editor_follow()
 
     def _watch_desktop(self):
         desk = system.foreground_desktop()

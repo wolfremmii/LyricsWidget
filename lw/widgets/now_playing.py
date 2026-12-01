@@ -159,10 +159,7 @@ class NowPlayingWidget(BaseWidget):
             g = QGuiApplication.primaryScreen().availableGeometry()
             return QRect(g.right() - s.width() - MARGIN + 1, g.top() + MARGIN, s.width(), s.height())
         r = QRect(int(x), int(y), s.width(), s.height())
-        g = self._avail(r.center())  # чтобы развёрнутая карточка не уходила за край экрана
-        r.moveLeft(min(max(r.left(), g.left()), g.right() - r.width() + 1))
-        r.moveTop(min(max(r.top(), g.top()), g.bottom() - r.height() + 1))
-        return r
+        return self.clamp_into(r, self._avail(r.center()))  # карточка всегда целиком на экране
 
     def _anchor(self, r: QRect):
         """Полоска прижимается к тому углу карточки, который ближе к краю экрана,
@@ -191,8 +188,10 @@ class NowPlayingWidget(BaseWidget):
         if self.collapsed:
             c = self.card_size()
             right, bottom = self._anchor(g)
-            self.cfg["x"] = g.right() - c.width() + 1 if right else g.left()
-            self.cfg["y"] = g.bottom() - c.height() + 1 if bottom else g.top()
+            card = QRect(g.right() - c.width() + 1 if right else g.left(),
+                         g.bottom() - c.height() + 1 if bottom else g.top(), c.width(), c.height())
+            card = self.clamp_into(card, self._avail(g.center()))
+            self.cfg["x"], self.cfg["y"] = card.x(), card.y()
         else:
             self.cfg["x"], self.cfg["y"] = g.x(), g.y()
 
