@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-from .common import APP_NAME, ENTRY, ICON_PATH, ROOT, log
+from .common import APP_NAME, ENTRY, FROZEN, ICON_PATH, ROOT, log
 
 IS_WIN = sys.platform == "win32"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -20,10 +20,16 @@ def pythonw_path() -> str:
     return exe
 
 
+def launch_target() -> tuple:
+    """(что запускать, аргументы) — для автозапуска и ярлыков."""
+    if FROZEN:
+        return sys.executable, ""
+    return pythonw_path(), f'"{ENTRY}"'
+
+
 def launch_command() -> str:
-    if getattr(sys, "frozen", False):
-        return f'"{sys.executable}"'
-    return f'"{pythonw_path()}" "{ENTRY}"'
+    exe, args = launch_target()
+    return f'"{exe}" {args}'.strip()
 
 
 # ───────────────────────────── автозапуск ─────────────────────────────
@@ -99,19 +105,39 @@ def ensure_icon() -> str:
     return ICON_PATH
 
 
-def refresh_icon_and_shortcuts():
-    """Новая версия иконки: записать .ico и пересоздать уже существующие ярлыки."""
-    if os.path.exists(ICON_PATH):
-        return
-    ensure_icon()
-    old = os.path.join(os.path.dirname(ICON_PATH), "icon.ico")
+def _shortcut_targets() -> list:
+    """Куда ведут существующие ярлыки (через WScript.Shell)."""
+    paths = [p for p in shortcut_paths() if os.path.exists(p)]
+    if not paths:
+        return []
+    env = dict(os.environ, LW_LNKS="|".join(paths))
+    ps = ("$sh = New-Object -ComObject WScript.Shell; foreach ($p in $env:LW_LNKS.Split('|')) "
+          "{ $sh.CreateShortcut($p).TargetPath }")
     try:
-        os.remove(old)
-    except OSError:
-        pass
-    if shortcuts_exist():
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
+                           capture_output=True, timeout=30, creationflags=0x08000000)
+        return [s.strip() for s in r.stdout.decode("utf-8", "replace").splitlines() if s.strip()]
+    except Exception:
+        return []
+
+
+def refresh_icon_and_shortcuts():
+    """Ярлыки должны вести на то, что сейчас запущено (например, после перехода с Python-версии
+    на LyricsWidget.exe), и с актуальной иконкой. Вызывается в фоне при старте."""
+    new_icon = not os.path.exists(ICON_PATH)
+    if new_icon:
+        ensure_icon()
+        try:
+            os.remove(os.path.join(os.path.dirname(ICON_PATH), "icon.ico"))
+        except OSError:
+            pass
+    if not shortcuts_exist():
+        return
+    exe, _args = launch_target()
+    targets = _shortcut_targets()
+    if new_icon or any(os.path.normcase(t) != os.path.normcase(exe) for t in targets):
         create_shortcuts()
-        log("shortcuts updated with new icon")
+        log("shortcuts updated:", exe)
 
 
 _PS_SHORTCUT = (
@@ -130,8 +156,9 @@ def create_shortcuts() -> bool:
     paths = shortcut_paths()
     if not paths:
         return False
+    exe, args = launch_target()
     env = dict(os.environ)
-    env.update(LW_LNKS="|".join(paths), LW_TARGET=pythonw_path(), LW_ARGS=f'"{ENTRY}"',
+    env.update(LW_LNKS="|".join(paths), LW_TARGET=exe, LW_ARGS=args,
                LW_DIR=ROOT, LW_ICON=ensure_icon(), LW_DESC="Виджет «сейчас играет» с текстом песен")
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_SHORTCUT],

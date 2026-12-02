@@ -100,6 +100,17 @@
 - Перерисовка: 16 мс только во время анимации, иначе 100–250 мс (≈1 % CPU в фоне).
 - Spotify отдаёт обложку 300×300 с логотипом внизу — вырезается (234×234 в точке 33,0).
 
+## Сборка .exe
+- `build.ps1` → PyInstaller по `packaging/LyricsWidget.spec`: сборка папкой (быстрее запуск,
+  реже ложные срабатывания антивирусов), `collect_all("winrt")`, без консоли, иконка
+  `assets/icon.ico`, сведения о файле с версией из `lw/common.py` (`VERSION`). Итог:
+  `dist/LyricsWidget/` (~100 МБ) и `dist/LyricsWidget-<версия>-win64.zip` (~40 МБ).
+- В exe `common.FROZEN = True`: `ROOT` — папка exe, автозапуск и ярлыки ведут на сам exe
+  (`system.launch_target`). При старте `refresh_icon_and_shortcuts` пересоздаёт ярлыки, если
+  они ведут не туда (например, после перехода с Python-версии), `refresh_autostart` — путь.
+- Exe запускается чуть дольше Python-версии (первый трек через ~2–3 с): для живого снимка
+  exe — `--fullscreen-shot f.png --delay 6000`, а не `--screenshot` (1.5 с).
+
 ## Проверка
 - Снимки (запуск со снимком ничего не сохраняет и не мешает запущенному виджету):
   `.venv\Scripts\python.exe widget.py --screenshot out.png` (живые данные) или с `--demo`

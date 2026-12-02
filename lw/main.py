@@ -55,8 +55,10 @@ def main():
         try:
             import winrt.windows.media.control  # noqa: F401
         except Exception as e:
-            QMessageBox.critical(None, APP_NAME, "Не установлены пакеты winrt.\n"
-                                                 "Запусти Start.bat.\n\n" + repr(e))
+            from .common import FROZEN
+            hint = "Скачай программу заново." if FROZEN else "Запусти Start.bat."
+            QMessageBox.critical(None, APP_NAME, f"Не найдены компоненты Windows Media (winrt).\n{hint}\n\n"
+                                                 + repr(e))
             return
 
     # проверочный запуск со снимком ничего не сохраняет и не трогает автозапуск

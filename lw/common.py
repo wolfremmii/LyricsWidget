@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 
 APP_NAME = "LyricsWidget"
-VERSION = "2.0"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENTRY = os.path.join(ROOT, "widget.py")
+VERSION = "2.1"
+FROZEN = bool(getattr(sys, "frozen", False))  # запущено как собранный LyricsWidget.exe (PyInstaller)
+# папка программы и то, что запускать (для автозапуска и ярлыков)
+ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENTRY = sys.executable if FROZEN else os.path.join(ROOT, "widget.py")
 
 
 def _data_dir() -> str:

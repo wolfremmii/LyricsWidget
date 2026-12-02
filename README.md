@@ -45,6 +45,22 @@ player shown in the Windows media flyout. UI is in Russian.*
 
 Нужна Windows 10 или 11 и интернет (для текстов песен и погоды).
 
+### Готовая программа (.exe)
+
+1. Возьми архив `LyricsWidget-<версия>-win64.zip` (≈40 МБ) и распакуй папку `LyricsWidget`
+   в удобное место — например, в `%LOCALAPPDATA%\Programs` (вставь это в адресную строку
+   Проводника).
+2. Запусти `LyricsWidget.exe`. Python не нужен. При первом запуске программа сама включит
+   автозапуск вместе с Windows и создаст ярлыки в «Пуске» и на рабочем столе.
+3. Если Windows покажет «Система Windows защитила ваш компьютер» — нажми «Подробнее» →
+   «Выполнить в любом случае»: программа не подписана сертификатом, поэтому так бывает
+   у любых небольших программ.
+
+Обновление — закрой виджет (правая кнопка → «Выход») и замени папку новой; настройки
+хранятся отдельно и сохранятся.
+
+### Из исходников (Python)
+
 1. Скачай проект: зелёная кнопка **Code → Download ZIP** и распакуй в удобную папку,
    например в «Документы» (или `git clone`).
 2. Дважды щёлкни **`Start.bat`**.
@@ -127,6 +143,11 @@ player shown in the Windows media flyout. UI is in Russian.*
 Python + PySide6 (Qt), трек — через Windows SMTC (pywinrt), всё рисуется вручную. Код — в
 пакете `lw/`, точка входа — `widget.py`. Устройство проекта, флаги для снимков без плеера
 (`--demo`, `--screenshot`, …) и как проверять внешний вид — в [DEVELOPMENT.md](DEVELOPMENT.md).
+
+Собрать `.exe`: запусти один раз `Start.bat` (создаст окружение), затем
+`powershell -ExecutionPolicy Bypass -File build.ps1` — получится `dist\LyricsWidget\`
+(папка с `LyricsWidget.exe`) и архив `dist\LyricsWidget-<версия>-win64.zip`. Сборка — PyInstaller
+по `packaging\LyricsWidget.spec`, версия берётся из `lw/common.py`.
 
 Спасибо [LRCLIB](https://lrclib.net) за открытую базу текстов и [Open-Meteo](https://open-meteo.com)
 за бесплатную погоду.
