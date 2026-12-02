@@ -66,7 +66,7 @@ def main():
                               "is_day": True})
     if demo and "--idle" in args:  # экран «ничего не играет» с выдуманным треком
         mgr.worker.idle = True
-        mgr.last_track = {"title": "давай увидимся", "artist": "CUPSIZE", "album": "", "app": "Spotify.exe"}
+        mgr.last_track = {"title": "Ночной город", "artist": "Демо-исполнитель", "album": "", "app": "Spotify.exe"}
         if _arg(args, "--cover"):
             with open(_arg(args, "--cover"), "rb") as f:
                 mgr.last_track_cover = f.read()

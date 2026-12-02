@@ -322,7 +322,7 @@ class DemoWorker(QObject):
         self.t0 = time.monotonic() - start_pos
         self.playing = True
         self.repeat = 2
-        self.key = ("demo", "давай увидимся", "CUPSIZE")
+        self.key = ("demo", "Ночной город", "Демо-исполнитель")
         self.session_ids = ["Demo.exe"]
         self.idle = False  # --idle: изображать «ничего не играет»
 
@@ -354,7 +354,7 @@ class DemoWorker(QObject):
             return
         pos = (time.monotonic() - self.t0) % 240
         self.state_changed.emit(TrackState(
-            key=self.key, has_session=True, title="давай увидимся", artist="CUPSIZE", album="",
+            key=self.key, has_session=True, title="Ночной город", artist="Демо-исполнитель", album="",
             position=pos, duration=240.0, playing=self.playing, repeat=self.repeat,
             repeat_enabled=True, seek_enabled=True, stamp=time.monotonic()))
 

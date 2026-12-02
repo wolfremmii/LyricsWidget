@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from .common import CACHE_DIR, VERSION, log
 
 LRCLIB = "https://lrclib.net/api"
-USER_AGENT = f"LyricsWidget/{VERSION} (personal desktop widget)"
+USER_AGENT = f"LyricsWidget/{VERSION} (desktop lyrics widget for Windows)"  # LRCLIB просит имя и версию
 
 
 @dataclass

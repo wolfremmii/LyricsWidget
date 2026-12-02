@@ -1,0 +1,110 @@
+# LyricsWidget — заметки для разработки
+
+Пользовательское описание — в `README.md`. Здесь — как всё устроено и как проверять.
+
+## Что это
+Виджеты для рабочего стола Windows. Основной — «Сейчас играет»: тёмная карточка с обложкой,
+названием, прогрессом и кнопками (повтор/назад/пауза/вперёд); по клику — синхронизированный
+текст песни. Трек берётся из Windows SMTC (любой плеер из всплывашки громкости), текст —
+с LRCLIB. Есть компактная полоска, экран «ничего не играет» (часы, погода, последний трек),
+полноэкранный режим, режим редактирования и окно настроек под несколько виджетов.
+
+**Стандартный вид карточки** (раскладка, цвета, иконки) проверяется попиксельно с эталоном
+`tests/reference/player_demo.png` — менять его осознанно (см. «Проверка»).
+
+## Как устроено
+- `Start.bat` → `setup.ps1` (первый запуск: Python, `.venv`, зависимости; метка —
+  `.venv\installed-requirements.txt`, копия requirements.txt) → `pythonw widget.py`.
+  В .bat только ASCII и CRLF; `setup.ps1` — UTF-8 с BOM. Зависимости: `PySide6-Essentials`
+  и модульный pywinrt (`winrt-*`), HTTP — стандартный `urllib`.
+- `widget.py` — точка входа, код в пакете `lw/`:
+  - `common.py` — пути (`%APPDATA%\LyricsWidget`), лог, конфиг v2 + миграция с v1;
+  - `lyrics.py` — LRCLIB + кеш; `media.py` — `MediaWorker` (SMTC, свой поток и asyncio,
+    winrt только в нём) и `DemoWorker` (выдуманный трек и текст для снимков);
+  - `weather.py` — Open-Meteo (геокодер + текущая погода), раз в 15 мин;
+  - `draw.py` — стандартная тема, `Palette` (цвета из конфига; при None — константы темы
+    один в один), иконки путями (без иконочных шрифтов), значки погоды, иконка приложения
+    (`make_icon_image` — QImage, можно в фоновом потоке) и `.ico`, обрезка обложки Spotify;
+  - `fields.py` — поля настроек по описанию (общее для окна настроек и панели редактирования);
+  - `editor.py` — панель режима редактирования (ходит за виджетом, поля из `EDIT_KEYS`);
+  - `fullscreen.py` — полноэкранный режим;
+  - `system.py` — автозапуск (HKCU Run), ярлыки (WScript.Shell через PowerShell), тёмный
+    заголовок окна, определение «рабочий стол на переднем плане»;
+  - `widgets/` — реестр `WIDGET_TYPES`; `base.py` (слой, масштаб, перетаскивание, меню,
+    режим редактирования, общие поля) и `now_playing.py` (карточка, текст, полоска, экран
+    «ничего не играет»);
+  - `manager.py` — один воркер на все виджеты, окна по конфигу, трей, `QLocalServer`
+    (повторный запуск открывает настройки), первый запуск (автозапуск + ярлыки + уведомление),
+    последний трек, погода, полный экран;
+  - `settings.py` — окно настроек: слева разделы (`SECTIONS`: startup/player/weather/lyrics,
+    страницы `_sec_*`) и виджеты с «+»; страница виджета — вкладки и карточки по `FIELDS`
+    (разметка `{"section": ..., "tab": ...}`, `fields.split_tabs/build_cards`; kind:
+    text/bool(переключатель `Switch`)/choice/slider/seconds/font/color/action, `enabled_if`,
+    `fallback`, `panel_label` — подпись на панели редактирования).
+- Новый тип виджета: класс от `BaseWidget` (TYPE, TITLE, DEFAULTS, FIELDS, EDIT_KEYS,
+  BASE_W/H, методы on_state/on_cover/on_lyrics/on_weather/on_idle) + запись в `WIDGET_TYPES`.
+- Изменения настроек: `Manager.set_value(wid, key, value, source)` → `widget.apply_config(key)`
+  → `notify()` (сохранить + обновить окно настроек и панель, кроме `source`).
+- Конфиг: `{"version": 2, "general": {preferred_app, first_run_done, cache_limit_mb,
+  weather_enabled, weather_place, weather_lat, weather_lon}, "widgets": [{id, type, name,
+  enabled, x, y, size, size_top, layer, ...поля типа}]}`. Поля now_playing: font_family,
+  bg_opacity, corner_radius, color_bg/text/accent (None — стандартная тема), lyrics_offset_ms,
+  start_in_lyrics, compact, compact_expand, compact_opacity, weather_in_player.
+- Размер: `k = base_scale × size` (или `size_top` в слое «поверх окон»; None → как `size`),
+  `base_scale = 1 / масштаб экрана Windows` (0.5…1.0): `size = 1.0` — физически 492×232
+  на любом экране. `k` не больше, чем влезает на экран.
+- Слой: `desktop` — `WindowDoesNotAcceptFocus`, «внизу» держим сами: `nativeEvent` подменяет
+  `hwndInsertAfter = HWND_BOTTOM` в `WM_WINDOWPOSCHANGING`. **Не** `WindowStaysOnBottomHint`:
+  с ним Qt всегда прижимает окно вниз, и после Win+D его закрывает слой рабочего стола
+  (`WorkerW`). Win+D: `Manager._watch_desktop` раз в 150 мс смотрит, не рабочий ли стол на
+  переднем плане, и тогда `raise_above_desktop` ставит виджет сразу над ним (не выше
+  остальных окон). `top` — `WindowStaysOnTopHint`; после смены флагов `_sync_z_order()`
+  явно вызывает `SetWindowPos`, иначе TOPMOST на лету не меняется.
+- Границы экрана: виджет всегда целиком в рабочей области (`clamp_into` при перетаскивании,
+  уголок не растит за край, `card_rect` прижимает сохранённую позицию,
+  `Manager._relayout_all` при смене экранов/разрешения/панели задач).
+- Режим редактирования: `Manager.edit_widget/stop_editing`; виджет на это время «поверх»,
+  рамка + уголок (`paint_edit_overlay`, `_grip_drag`), кнопки карточки не нажимаются.
+- Текст песни: 19 px; прокрутка «пружиной» (`spring_step`, без перелёта, шаг ≤ 1/30 с),
+  подсветка `step_emphasis` (~0.3 с): цвет перетекает в акцент, строка растёт на 4 %,
+  жирность — обводкой векторного контура (`text_path` + `strokePath`), а не сменой шрифта
+  (иначе обычный и жирный текст двоятся). Таймер просыпается к смене строки (`_ms_to_next_line`).
+- Компактный режим: полоска 300×48, прижата к углу карточки, ближнему к краю экрана;
+  раскрытие при наведении (180 мс) или по клику, сворачивание через 650 мс.
+- Экран «ничего не играет» (нет сессии SMTC): часы, дата (`ru_date`), погода, «Недавно
+  играло» (`last_track.json`, `last_cover.img` в данных приложения) и ▶ — только для Spotify
+  (`os.startfile("spotify:")`, затем при появлении сессии на паузе один раз `toggle`).
+- Полный экран (`FullscreenView`): получает те же данные через `Manager._views()`; виджеты на
+  это время спрятаны. Открывается кнопкой ⛶ на обложке (видна только при наведении —
+  `full_btn_alpha`), двойным кликом по обложке, из меню и трея. Фон — обложка, ужатая до
+  10×10 и растянутая, + затемнение; фон, обложка и строки — готовые QPixmap, при прокрутке
+  перерисовывается только колонка текста, `Qt.PreciseTimer` (кадр ≈6 мс, ровные 60 к/с).
+  Клик по строке — перемотка к ней.
+- Кеш текстов: LRU по mtime, `enforce_cache_limit()` после записи и при старте; при наличии
+  syncedLyrics plainLyrics не храним. Погода: город задаёт пользователь, по IP не определяем.
+- Иконка: `%APPDATA%\LyricsWidget\icon-v2.ico` (номер в имени — против кеша иконок Windows);
+  при новой версии ярлыки пересоздаются (`refresh_icon_and_shortcuts`).
+- Перерисовка: 16 мс только во время анимации, иначе 100–250 мс (≈1 % CPU в фоне).
+- Spotify отдаёт обложку 300×300 с логотипом внизу — вырезается (234×234 в точке 33,0).
+
+## Проверка
+- Снимки (запуск со снимком ничего не сохраняет и не мешает запущенному виджету):
+  `.venv\Scripts\python.exe widget.py --screenshot out.png` (живые данные) или с `--demo`
+  (без Windows-медиа). Флаги: `--lyrics`, `--compact`, `--size 2.5`, `--layer top`,
+  `--set=color_bg=#e9e4da`, `--edit`, `--panel-shot p.png`, `--idle`, `--weather`
+  (`--wcode 61 --temp -4`), `--cover img`, `--fullscreen-shot f.png`,
+  `--settings-shot s.png --page N [--tab M]`.
+- Стандартный вид: `widget.py --demo --size 1.25 --screenshot out.png`, затем
+  `python tools\pixel_compare.py tests\reference\player_demo.png out.png` — отличий быть не
+  должно (допуск — сглаживание; время на снимке может отличаться на секунду).
+- Win+D проверять через WindowFromPoint в **физических** пикселях (GetWindowRect): геометрия
+  Qt — логическая.
+- С консолью: `debug.bat` (сначала закрыть работающий виджет).
+
+## Не проверено
+Несколько мониторов с разным масштабом, плееры кроме Spotify, установка Python через winget
+на чистой машине.
+
+## Идеи
+- Новые параметры вида — поля в `FIELDS` и ключи в `EDIT_KEYS`.
+- Сборка в один `.exe` (PyInstaller, понадобится `--collect-all winrt`) или переход на C#/.NET.

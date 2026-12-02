@@ -182,7 +182,7 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
         def show():
             c = cur_color()
             b.setIcon(_swatch(c))
-            b.setText("  " + c.name().upper() + ("" if state["v"] else "   · исходный"))
+            b.setText("  " + c.name().upper() + ("" if state["v"] else "   · по умолчанию"))
 
         def pick():
             old = state["v"]

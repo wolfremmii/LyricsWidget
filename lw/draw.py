@@ -6,7 +6,7 @@ import struct
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 
-# цвета сняты со скриншота пользователя — не менять без просьбы
+# стандартная тема карточки (вид по умолчанию проверяется попиксельно — менять осознанно)
 C_CARD = QColor(37, 37, 37, 246)
 C_BORDER = QColor(255, 255, 255, 24)
 C_TITLE = QColor(244, 244, 244)
@@ -48,8 +48,8 @@ def _scale(c: QColor, f: float) -> QColor:
 
 class Palette:
     """Цвета виджета из конфига (color_bg / color_text / color_accent).
-    Пока цвет не задан (None) — берутся исходные константы со скриншота один в один;
-    если задан — оттенки считаются в тех же пропорциях, что у оригинала."""
+    Пока цвет не задан (None) — берутся константы стандартной темы один в один;
+    если задан — оттенки считаются в тех же пропорциях, что в стандартной теме."""
 
     def __init__(self, cfg: dict):
         bg, text, acc = _qc(cfg.get("color_bg")), _qc(cfg.get("color_text")), _qc(cfg.get("color_accent"))

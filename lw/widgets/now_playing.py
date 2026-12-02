@@ -1,8 +1,8 @@
 """Виджет «Сейчас играет»: карточка плеера / синхронизированный текст + компактная полоска.
 
-Вся раскладка карточки снята со скриншота пользователя (базовые координаты 492×232),
-масштаб через painter.scale(k). Внешний вид карточки по умолчанию не менять без просьбы:
-цвета берутся из Palette (draw.py), которая без настроек отдаёт исходные константы.
+Раскладка карточки задана в базовых координатах 492×232, масштаб — через painter.scale(k).
+Цвета берутся из Palette (draw.py): без настроек пользователя это стандартная тема.
+Вид по умолчанию проверяется попиксельно (см. DEVELOPMENT.md) — менять его осознанно.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ FULL_R = 14.0                                                # видна тол
 LYR_X, LYR_W = 32.0, 410.0
 LYR_ANCHOR = 104.0
 LYR_GAP = 10.5
-LYR_PX = 19            # размер шрифта текста песни (было 17 — пользователь попросил чуть крупнее)
+LYR_PX = 19            # размер шрифта текста песни
 LYR_GROW = 0.04        # текущая строка чуть увеличивается
 LYR_WRAP = LYR_W / (1 + LYR_GROW)  # переносим с запасом, чтобы увеличенная строка не вылезала
 EMPH_SEC = 0.32        # длительность перехода подсветки между строками
@@ -134,8 +134,8 @@ class NowPlayingWidget(BaseWidget):
     DEFAULTS = {
         "font_family": "Segoe UI",
         "bg_opacity": 246 / 255,       # непрозрачность фона карточки
-        "corner_radius": 15,           # скругление углов карточки (как на скриншоте)
-        "color_bg": None,              # None — исходные цвета со скриншота
+        "corner_radius": 15,           # скругление углов карточки
+        "color_bg": None,              # None — цвета стандартной темы
         "color_text": None,
         "color_accent": None,
         "lyrics_offset_ms": 0,         # >0 — текст раньше, <0 — позже
@@ -152,7 +152,7 @@ class NowPlayingWidget(BaseWidget):
          "hint": "прогресс, текущая строка текста, кнопка повтора"},
         {"key": "color_text", "label": "Текст", "kind": "color", "default": DEFAULT_TEXT,
          "hint": "название и кнопки; исполнитель, время и строки текста — оттенки этого цвета"},
-        {"key": "reset_colors", "label": "", "kind": "action", "text": "Вернуть исходные цвета"},
+        {"key": "reset_colors", "label": "", "kind": "action", "text": "Сбросить цвета"},
         {"section": "Форма и шрифт"},
         {"key": "corner_radius", "label": "Скругление углов", "kind": "slider", "min": 0, "max": 40, "step": 1,
          "unit": " px"},
@@ -930,7 +930,7 @@ class NowPlayingWidget(BaseWidget):
         key = self.size_key()
         size = m.addMenu("Размер поверх окон" if key == "size_top" else "Размер на рабочем столе")
         for val in (0.6, 0.8, 1.0, 1.25, 1.5):
-            a = size.addAction(f"{round(val * 100)}%" + ("  (как оригинал)" if val == 1.0 else ""))
+            a = size.addAction(f"{round(val * 100)}%" + ("  (стандартный)" if val == 1.0 else ""))
             a.setCheckable(True)
             a.setChecked(abs(self.cur_size() - val) < 0.01)
             a.triggered.connect(lambda _=False, v=val, k=key: self.set_value(k, v))

@@ -2,3 +2,7 @@
 .venv.old/
 __pycache__/
 *.pyc
+
+# личные файлы разработчика — только локально
+HISTORY.md
+LyricsWidget.zip
