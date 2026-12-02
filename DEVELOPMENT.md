@@ -82,6 +82,19 @@
   Клик по строке — перемотка к ней.
 - Кеш текстов: LRU по mtime, `enforce_cache_limit()` после записи и при старте; при наличии
   syncedLyrics plainLyrics не храним. Погода: город задаёт пользователь, по IP не определяем.
+- Обложки в высоком качестве (`lw/covers.py`, `general.hires_covers`): после обычной обложки
+  `MediaWorker._cover_job` ищет ту же в iTunes Search API (1200×1200) и Deezer (1000×1000),
+  сверяя уменьшенные копии 12×12 с картинкой из SMTC (`distance` ≤ 20; замер: та же ≈1,
+  чужие и другие издания 40–60). Кеш `%APPDATA%\LyricsWidget\covers`, 40 МБ, «не нашли» —
+  `.none` на неделю. `crop_spotify_thumb` трогает только картинки ровно 300×300.
+- Заряд наушников (`lw/battery.py`): свойство устройства {104EA319-…} 2 через CfgMgr32
+  (≈3 мс) + подключение через WinRT `BluetoothDevice.connection_status` (значение заряда
+  Windows помнит и после отключения). Опрос раз в 15 с в `MediaWorker._battery_loop`,
+  сигнал `battery_changed` → `on_battery`; в углу плеера слева от погоды, ≤20 % — красноватым.
+  Нужны пакеты `winrt-Windows.Devices.Bluetooth/Enumeration` (без них просто нет заряда).
+  Демо: `--battery 64`.
+- Эквалайзер в полоске: три столбика (`_paint_eq`, `eq_height` — две синусоиды), уровень
+  `eq_level` плавно растёт при воспроизведении и опадает на паузе; таймер 33 мс, пока виден.
 - Иконка: `%APPDATA%\LyricsWidget\icon-v2.ico` (номер в имени — против кеша иконок Windows);
   при новой версии ярлыки пересоздаются (`refresh_icon_and_shortcuts`).
 - Перерисовка: 16 мс только во время анимации, иначе 100–250 мс (≈1 % CPU в фоне).

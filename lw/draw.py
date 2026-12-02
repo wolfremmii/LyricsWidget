@@ -153,6 +153,25 @@ def draw_play(p, c, color):
     _tri(p, [(x - 5.5, y - 8.5), (x + 8.5, y), (x - 5.5, y + 8.5)], color, 2.6)
 
 
+def draw_headphones(p, c, color, s=1.0, width=1.7):
+    """Наушники: дужка и две чашки (линейный значок в стиле остальных)."""
+    p.save()
+    p.translate(c)
+    p.scale(s, s)
+    p.setPen(_pen(color, width))
+    p.setBrush(Qt.NoBrush)
+    arc = QPainterPath(QPointF(-7, 3))
+    arc.lineTo(-7, 0)
+    arc.arcTo(QRectF(-7, -7, 14, 14), 180, -180)
+    arc.lineTo(7, 3)
+    p.drawPath(arc)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawRoundedRect(QRectF(-8.6, 1.2, 4.4, 6.6), 1.6, 1.6)
+    p.drawRoundedRect(QRectF(4.2, 1.2, 4.4, 6.6), 1.6, 1.6)
+    p.restore()
+
+
 def draw_expand(p, c, color, d=6.0, arm=3.6, width=1.8):
     """«Во весь экран»: четыре уголка квадрата."""
     x, y = c.x(), c.y()
@@ -289,9 +308,9 @@ def crop_spotify_thumb(img: QImage) -> QImage:
     """Spotify отдаёт в SMTC квадрат 300×300: обложка 234×234 в точке (33, 0),
     под ней чёрная полоса и логотип Spotify. Вырезаем саму обложку."""
     w, h = img.width(), img.height()
-    if w != h or w < 100:
+    if w != 300 or h != 300:  # только картинка из SMTC; большие обложки из каталогов не трогаем
         return img
-    k = w / 300.0
+    k = 1.0
 
     def black(x, y):
         c = img.pixelColor(int(x * k), int(y * k))

@@ -48,6 +48,7 @@ class MediaWorker(QObject):
     state_changed = Signal(object)
     cover_changed = Signal(object)    # (key, bytes | None)
     lyrics_changed = Signal(object)   # (key, Lyrics)
+    battery_changed = Signal(object)  # [{"name", "level"}] — подключённые наушники с известным зарядом
     failed = Signal(str)
 
     def __init__(self, general: dict):
@@ -103,6 +104,17 @@ class MediaWorker(QObject):
         from winrt.windows.media.control import \
             GlobalSystemMediaTransportControlsSessionManager as Manager
         self.manager = await Manager.request_async()
+        battery_task = asyncio.ensure_future(self._battery_loop())
+        try:
+            await self._poll_loop()
+        finally:  # при выходе аккуратно останавливаем опрос заряда (он спит по 15 с)
+            battery_task.cancel()
+            try:
+                await battery_task
+            except BaseException:
+                pass
+
+    async def _poll_loop(self):
         errors = 0
         while not self._stopping:
             try:
@@ -116,6 +128,25 @@ class MediaWorker(QObject):
                     log("poll error:", repr(e))
                 self.session = None
             await asyncio.sleep(0.25)
+
+    async def _battery_loop(self):
+        """Заряд Bluetooth-наушников раз в 15 с (сам опрос ~0.1 с)."""
+        try:
+            from .battery import read_connected
+        except Exception as e:  # нет пакетов winrt-Windows.Devices.* — просто без заряда
+            log("battery disabled:", repr(e))
+            return
+        last = None
+        while not self._stopping:
+            try:
+                cur = await read_connected()
+            except Exception as e:
+                log("battery error:", repr(e))
+                cur = []
+            if cur != last:
+                last = cur
+                self.battery_changed.emit(cur)
+            await asyncio.sleep(15)
 
     def _pick_session(self):
         from winrt.windows.media.control import \
@@ -271,6 +302,16 @@ class MediaWorker(QObject):
                 self.cover_changed.emit((key, data))
         if last is None and self._track_key == key:
             self.cover_changed.emit((key, None))
+        # та же обложка в высоком качестве (iTunes / Deezer) — для полного экрана и крупного виджета
+        if self.general.get("hires_covers", True) and self._track_key == key and key[1]:
+            from .covers import find_hires
+            try:
+                hi = await self.loop.run_in_executor(None, find_hires, key[2], key[1], last)
+            except Exception as e:
+                log("hires cover error:", repr(e))
+                hi = None
+            if hi and self._track_key == key:
+                self.cover_changed.emit((key, hi))
 
     async def _lyrics_job(self, key, artist, title, album):
         await asyncio.sleep(0.7)  # дать длительности трека устояться
@@ -314,6 +355,7 @@ class DemoWorker(QObject):
     state_changed = Signal(object)
     cover_changed = Signal(object)
     lyrics_changed = Signal(object)
+    battery_changed = Signal(object)
     failed = Signal(str)
 
     def __init__(self, cover_path=None, start_pos=78.0):

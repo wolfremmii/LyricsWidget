@@ -81,7 +81,7 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 # разделы общих настроек: ключ → (название, значок, подзаголовок)
 SECTIONS = {
     "startup": ("Запуск", "power", "Автозапуск вместе с Windows и ярлыки"),
-    "player": ("Плеер", "note", "Какой плеер показывать, если играет несколько"),
+    "player": ("Плеер", "note", "Какой плеер показывать и обложки"),
     "weather": ("Погода", "weather", "Для экрана «ничего не играет» и угла плеера"),
     "lyrics": ("Тексты песен", "lines", "Кеш текстов с lrclib.net"),
 }
@@ -330,6 +330,16 @@ class SettingsWindow(QWidget):
         found = ", ".join(self.m.session_ids()) or "ничего"
         form.addRow(hint_label(f"Если музыка играет в нескольких программах, виджет покажет эту. "
                                f"Сейчас найдено: {found}."))
+        v.addWidget(frame)
+
+        frame, form = card("Обложки")
+        hires = SwitchRow("Обложки в высоком качестве", bool(self.m.general.get("hires_covers", True)))
+        hires.toggled.connect(lambda on: self.m.set_general("hires_covers", on))
+        form.addRow(hires)
+        form.addRow(hint_label("Windows отдаёт обложки маленькими (300×300), во весь экран это мыльно. Виджет "
+                               "ищет ту же обложку в iTunes и Deezer (по названию и исполнителю) и берёт её, "
+                               "только если она совпадает с картинкой из плеера. Найденные хранятся на диске "
+                               f"(до {40} МБ)."))
         v.addWidget(frame)
 
     def _sec_weather(self, v):

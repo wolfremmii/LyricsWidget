@@ -78,6 +78,8 @@ def main():
         if _arg(args, "--layer"):
             w["layer"] = _arg(args, "--layer")
     mgr.start()
+    if demo and _arg(args, "--battery"):  # выдуманные подключённые наушники
+        mgr._on_battery([{"name": "Демо-наушники", "level": int(_arg(args, "--battery"))}])
     first = next(iter(mgr.windows.values()), None)
     if "--lyrics" in args and first is not None:
         first.mode = "lyrics"

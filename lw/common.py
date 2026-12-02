@@ -55,6 +55,7 @@ GENERAL_DEFAULTS = {
     "preferred_app": "Spotify",   # какой плеер предпочитать, если играет несколько
     "first_run_done": False,      # автозапуск и ярлыки уже настроены
     "cache_limit_mb": 20,         # лимит кеша текстов, 0 — без ограничения
+    "hires_covers": True,         # искать обложку в высоком качестве (iTunes / Deezer)
     "weather_enabled": True,      # погода на экране «ничего не играет»
     "weather_place": "",          # город, найденный в настройках (например, «Москва, Россия»)
     "weather_lat": None,

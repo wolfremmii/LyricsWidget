@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication
     QPixmap, QTextLayout, QTextOption
 
 from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, _mix, crop_spotify_thumb, draw_expand,
-                    draw_next,
+                    draw_headphones, draw_next,
                     draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
 from ..lyrics import Lyrics
 from ..media import TrackState
@@ -109,6 +109,17 @@ SW, SH = 300.0, 48.0
 S_COVER = QRectF(7, 7, 34, 34)
 S_X0, S_X1 = 51.0, SW - 14.0
 S_BAR_Y = 41.5
+# «эквалайзер» справа в полоске, пока играет музыка
+EQ_X0, EQ_BOTTOM, EQ_W, EQ_STEP, EQ_MAX = SW - 30.0, 33.0, 3.0, 5.5, 17.0
+EQ_WAVES = ((7.1, 0.0, 11.3, 1.7), (9.4, 2.1, 5.9, 0.4), (6.3, 4.2, 13.1, 2.9))  # частоты и фазы столбиков
+
+
+def eq_height(i: int, t: float) -> float:
+    """0…1: смесь двух синусоид с разными частотами — выглядит как «живой» эквалайзер."""
+    import math
+    w1, p1, w2, p2 = EQ_WAVES[i]
+    v = 0.5 + 0.32 * math.sin(t * w1 + p1) + 0.18 * math.sin(t * w2 + p2)
+    return min(1.0, max(0.0, v))
 
 MARGIN = 24  # отступ от края экрана по умолчанию
 COLOR_KEYS = ("color_bg", "color_text", "color_accent")
@@ -144,6 +155,7 @@ class NowPlayingWidget(BaseWidget):
         "compact_expand": "hover",     # hover — разворачивать при наведении, click — по клику
         "compact_opacity": 0.75,       # непрозрачность полоски
         "weather_in_player": True,     # маленькая погода в углу плеера
+        "battery_in_player": True,     # заряд подключённых Bluetooth-наушников в углу плеера
     }
     FIELDS = [
         {"section": "Цвета", "tab": "Вид"},
@@ -160,6 +172,8 @@ class NowPlayingWidget(BaseWidget):
          "unit": "%", "factor": 0.01},
         {"key": "font_family", "label": "Шрифт", "kind": "font"},
         {"key": "weather_in_player", "label": "", "kind": "bool", "text": "Маленькая погода в углу плеера"},
+        {"key": "battery_in_player", "label": "", "kind": "bool",
+         "text": "Заряд Bluetooth-наушников в углу плеера (когда подключены)"},
         {"section": "Полоска", "tab": "Компактный режим"},
         {"key": "compact", "label": "", "kind": "bool",
          "text": "Сворачивать в маленькую полупрозрачную полоску, когда не нужен"},
@@ -197,6 +211,8 @@ class NowPlayingWidget(BaseWidget):
         self.expanded = False
         self.pal = Palette(cfg)
         self.full_btn_alpha = 0.0       # видимость кнопки «во весь экран» на обложке
+        self.eq_level = 0.0             # «громкость» эквалайзера в полоске: 1 — играет, 0 — пауза
+        self.battery: list = []         # подключённые наушники с зарядом
         self.last_track = None          # экран «ничего не играет»
         self.idle_cover: QPixmap | None = None
         self.weather = None
@@ -502,6 +518,14 @@ class NowPlayingWidget(BaseWidget):
             self.full_btn_alpha = min(want, self.full_btn_alpha + step) if want > self.full_btn_alpha \
                 else max(want, self.full_btn_alpha - step)
             animating = True
+        eq_active = False
+        if self.collapsed and not self.idle:
+            want_eq = 1.0 if self.state.playing else 0.0
+            if self.eq_level != want_eq:  # плавно оживает при старте и опадает на паузе
+                step = dt / 0.45
+                self.eq_level = min(want_eq, self.eq_level + step) if want_eq > self.eq_level \
+                    else max(want_eq, self.eq_level - step)
+            eq_active = self.eq_level > 0
         if self.mode == "lyrics" and not self.collapsed:
             target = self._lyrics_target()
             adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
@@ -513,6 +537,8 @@ class NowPlayingWidget(BaseWidget):
         # без анимации перерисовываем реже — меньше нагрузка на процессор
         if animating or self.press:
             interval = 16
+        elif eq_active:
+            interval = 33  # эквалайзеру хватает 30 кадров/с
         elif self.mode == "lyrics" or self.collapsed:
             # просыпаемся ровно к смене строки, чтобы первый кадр перехода не опоздал
             interval = min(100, self._ms_to_next_line())
@@ -650,21 +676,37 @@ class NowPlayingWidget(BaseWidget):
         p.restore()
 
     def _paint_corner_weather(self, p: QPainter):
-        """Погода «еле заметной деталью» в правом верхнем углу, слева от ноты."""
-        wd = self.weather
-        if not wd or not self.cfg.get("weather_in_player", True):
-            return
-        temp = fmt_temp(wd["temp"])
+        """«Еле заметные детали» в правом верхнем углу, справа налево от ноты:
+        погода (значок и температура), затем заряд наушников (если подключены)."""
+        fm = QFontMetricsF(self.f_w_small)
         right = NOTE_C.x() - 20
-        tw = QFontMetricsF(self.f_w_small).horizontalAdvance(temp)
+        y = NOTE_C.y()
         p.save()
         p.setOpacity(p.opacity() * 0.8)
         p.setFont(self.f_w_small)
-        p.setPen(self.pal.time)
-        p.drawText(QRectF(right - tw - 2, NOTE_C.y() - 10, tw + 4, 20), Qt.AlignRight | Qt.AlignVCenter, temp)
-        draw_weather(p, QPointF(right - tw - 15, NOTE_C.y() - 0.5), weather_kind(wd["code"], wd["is_day"]),
-                     self.pal.time, 0.62, 1.7)
+        wd = self.weather
+        if wd and self.cfg.get("weather_in_player", True):
+            temp = fmt_temp(wd["temp"])
+            tw = fm.horizontalAdvance(temp)
+            p.setPen(self.pal.time)
+            p.drawText(QRectF(right - tw - 2, y - 10, tw + 4, 20), Qt.AlignRight | Qt.AlignVCenter, temp)
+            draw_weather(p, QPointF(right - tw - 15, y - 0.5), weather_kind(wd["code"], wd["is_day"]),
+                         self.pal.time, 0.62, 1.7)
+            right -= tw + 15 + 24
+        dev = self.battery[0] if self.battery and self.cfg.get("battery_in_player", True) else None
+        if dev:
+            low = dev["level"] <= 20
+            color = QColor(224, 122, 110) if low else self.pal.time
+            text = f"{dev['level']}%"
+            tw = fm.horizontalAdvance(text)
+            p.setPen(color)
+            p.drawText(QRectF(right - tw - 2, y - 10, tw + 4, 20), Qt.AlignRight | Qt.AlignVCenter, text)
+            draw_headphones(p, QPointF(right - tw - 13, y - 1), color, 0.72, 1.9)
         p.restore()
+
+    def on_battery(self, devices):
+        self.battery = devices or []
+        self.update()
 
     def _paint_idle(self, p: QPainter):
         """Ничего не играет: крупные часы и дата, погода справа, внизу — последний трек."""
@@ -808,7 +850,8 @@ class NowPlayingWidget(BaseWidget):
         self._paint_cover(p, S_COVER, self.radius * 0.47, 1.0)
 
         st = self.state
-        w = S_X1 - S_X0
+        w = EQ_X0 - 8 - S_X0  # справа место под эквалайзер
+        self._paint_eq(p)
         line1, line2 = self._titles()
         c1, f1 = pal.title, self.f_s_title
         cur = self.current_line()
@@ -827,12 +870,25 @@ class NowPlayingWidget(BaseWidget):
 
         dur = st.duration
         frac = (self.cur_pos() / dur) if dur > 0 else 0.0
+        bw = S_X1 - S_X0  # полоска прогресса — во всю ширину, под эквалайзером тоже
         p.setPen(Qt.NoPen)
         p.setBrush(pal.track)
-        p.drawRoundedRect(QRectF(S_X0, S_BAR_Y - 1, w, 2), 1, 1)
+        p.drawRoundedRect(QRectF(S_X0, S_BAR_Y - 1, bw, 2), 1, 1)
         if frac > 0:
             p.setBrush(pal.fill)
-            p.drawRoundedRect(QRectF(S_X0, S_BAR_Y - 1, max(2.0, w * frac), 2), 1, 1)
+            p.drawRoundedRect(QRectF(S_X0, S_BAR_Y - 1, max(2.0, bw * frac), 2), 1, 1)
+
+    def _paint_eq(self, p: QPainter):
+        """Три столбика справа в полоске: «танцуют», пока играет, и опадают на паузе."""
+        lvl = smooth(self.eq_level)
+        t = time.monotonic()
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.pal.fill)
+        for i in range(3):
+            h = 3.0 + (EQ_MAX - 3.0) * lvl * (0.25 + 0.75 * eq_height(i, t))
+            p.drawRoundedRect(QRectF(EQ_X0 + i * EQ_STEP, EQ_BOTTOM - h, EQ_W, h), 1.5, 1.5)
+        p.restore()
 
     # ───────────── мышь ─────────────
     def _to_base(self, pos) -> QPointF:

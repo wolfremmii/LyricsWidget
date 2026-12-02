@@ -75,6 +75,8 @@ class Manager(QObject):
         self.worker.cover_changed.connect(self._on_cover)
         self.worker.lyrics_changed.connect(self._on_lyrics)
         self.worker.failed.connect(self._on_failed)
+        self.worker.battery_changed.connect(self._on_battery)
+        self.last_battery = []
         app.aboutToQuit.connect(self.worker.stop)
 
         self._save_timer = QTimer(self, singleShot=True, interval=400)
@@ -249,6 +251,7 @@ class Manager(QObject):
                 win.on_state(self.last_state)
                 win.on_idle(self.last_track, self.last_track_cover)
                 win.on_weather(self.weather.current())
+                win.on_battery(self.last_battery)
                 self.windows[wid] = win
                 win.show()
         elif wid in self.windows:
@@ -421,6 +424,11 @@ class Manager(QObject):
     def _on_weather(self, data):
         for w in self._views():
             w.on_weather(data)
+
+    def _on_battery(self, devices):
+        self.last_battery = devices
+        for w in self.windows.values():
+            w.on_battery(devices)
 
     def can_play_last(self) -> bool:
         return bool(self.last_track) and "spotify" in self.last_track.get("app", "").lower()
