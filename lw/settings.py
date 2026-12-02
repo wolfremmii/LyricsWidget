@@ -1,60 +1,121 @@
-"""Окно настроек: слева «Общие» и список виджетов, справа страница выбранного пункта.
-Страница виджета строится по описанию полей его типа (FIELDS), изменения применяются сразу."""
+"""Окно настроек.
+
+Слева: логотип, раздел «Настройки» (Запуск, Плеер, Погода, Тексты песен) и «Виджеты» с кнопкой «+».
+Справа: страница выбранного пункта — карточки с полями; у виджета ещё вкладки
+(Основное / Вид / Компактный режим / Текст песни), построенные по его FIELDS.
+Изменения применяются сразу.
+"""
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
-                               QWidget)
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from . import system
 from .common import APP_NAME, DATA_DIR, VERSION
-from .draw import app_icon
-from .fields import build_form, hint_label as _hint
+from .draw import C_ICON, app_icon, draw_note, draw_weather, make_icon_pixmap
+from .fields import SwitchRow, build_cards, card, hint_label, split_tabs
 from .lyrics import cache_size, clear_cache
 from .weather import fmt_temp, geocode
 from .widgets import WIDGET_TYPES
 
 QSS = """
-QWidget { background: #1e1e1e; color: #e6e6e6; font-family: "Segoe UI"; font-size: 13px; }
-QListWidget#nav { background: #181818; border: none; padding: 8px 6px; outline: 0; }
-QListWidget#nav::item { padding: 8px 10px; border-radius: 6px; margin: 1px 0; }
-QListWidget#nav::item:hover { background: #262626; }
-QListWidget#nav::item:selected { background: #2f3542; color: #ffffff; }
-QFrame#side { background: #181818; }
-QScrollArea, QScrollArea > QWidget > QWidget { border: none; background: #1e1e1e; }
-QLabel#h1 { font-size: 20px; font-weight: 600; color: #f4f4f4; }
-QLabel#sub { color: #8a8a8a; }
-QLabel#section { color: #8b9dc0; font-weight: 600; padding-top: 10px; }
-QLabel#hint { color: #7c7c7c; font-size: 12px; }
+QWidget { background: #1c1c1e; color: #e6e6e6; font-family: "Segoe UI"; font-size: 13px; }
+QFrame#side { background: #151516; border-right: 1px solid #262628; }
+QLabel#brand { font-size: 15px; font-weight: 600; color: #f4f4f4; background: transparent; }
+QLabel#brandSub { color: #6f6f74; font-size: 11px; background: transparent; }
+QListWidget#nav { background: transparent; border: none; outline: 0; }
+QListWidget#nav::item { padding: 7px 10px; border-radius: 8px; margin: 1px 0; color: #cfcfd4; }
+QListWidget#nav::item:hover { background: #222225; }
+QListWidget#nav::item:selected { background: #2c3240; color: #ffffff; }
+QLabel#navHead { color: #6f6f74; font-size: 11px; font-weight: 600; background: transparent; padding-left: 10px; }
+QToolButton#navAdd { background: transparent; color: #a8b6d4; border: none; font-size: 16px; font-weight: 600;
+    border-radius: 6px; padding: 0 6px; }
+QToolButton#navAdd:hover { background: #2a2a2e; color: #ffffff; }
+QPushButton#link { background: transparent; border: none; color: #8a8a90; text-align: left; padding: 6px 10px; }
+QPushButton#link:hover { color: #d0d6e4; }
+QScrollArea, QScrollArea > QWidget > QWidget { border: none; background: #1c1c1e; }
+QLabel#h1 { font-size: 22px; font-weight: 600; color: #f4f4f4; }
+QLabel#sub { color: #8a8a90; }
+QLabel#hint { color: #7c7c82; font-size: 12px; }
+QFrame#card { background: #232326; border: 1px solid #2c2c30; border-radius: 12px; }
+QFrame#card QWidget { background: transparent; }
+QLabel#cardTitle { color: #8b9dc0; font-size: 11px; font-weight: 600; }
+QFrame#tabbar { background: #151516; border-radius: 10px; }
+QFrame#tabbar QPushButton { background: transparent; border: none; color: #9a9aa0; padding: 7px 14px;
+    border-radius: 8px; }
+QFrame#tabbar QPushButton:hover { color: #e6e6e6; }
+QFrame#tabbar QPushButton:checked { background: #2c3240; color: #ffffff; }
 QLineEdit, QComboBox, QDoubleSpinBox, QFontComboBox {
-    background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 6px; padding: 5px 8px; min-height: 18px; }
+    background: #2a2a2e; border: 1px solid #36363b; border-radius: 7px; padding: 5px 8px; min-height: 18px; }
+QFrame#card QLineEdit, QFrame#card QComboBox, QFrame#card QDoubleSpinBox, QFrame#card QFontComboBox {
+    background: #2a2a2e; }
 QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border-color: #8090ad; }
 QComboBox::drop-down { border: none; width: 22px; }
-QComboBox QAbstractItemView { background: #262626; border: 1px solid #3a3a3a;
+QComboBox QAbstractItemView { background: #26262a; border: 1px solid #36363b;
     selection-background-color: #343a46; outline: 0; }
-QPushButton { background: #2d2d2d; border: 1px solid #3d3d3d; border-radius: 6px; padding: 6px 14px; }
-QPushButton:hover { background: #363636; border-color: #4a4a4a; }
+QPushButton { background: #2c2c30; border: 1px solid #3a3a3f; border-radius: 7px; padding: 6px 14px; }
+QFrame#card QPushButton { background: #2c2c30; }
+QPushButton:hover { background: #36363b; border-color: #4a4a50; }
 QPushButton:pressed { background: #2a2f3a; }
 QPushButton:disabled { color: #666; border-color: #2e2e2e; }
-QPushButton#danger:hover { background: #4a2a2a; border-color: #6a3a3a; }
-QCheckBox { spacing: 8px; }
-QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #555; background: #2a2a2a; }
-QCheckBox::indicator:checked { background: #8090ad; border-color: #8090ad; }
-QCheckBox:disabled, QLabel:disabled { color: #666; }
-QSlider::groove:horizontal { height: 4px; background: #4a4a4a; border-radius: 2px; }
+QPushButton#primary { background: #3b4558; border-color: #56637d; color: #ffffff; }
+QPushButton#primary:hover { background: #46526a; }
+QPushButton#danger { color: #e8a0a0; }
+QPushButton#danger:hover { background: #4a2a2a; border-color: #6a3a3a; color: #ffd0d0; }
+QSlider::groove:horizontal { height: 4px; background: #45454a; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #8090ad; border-radius: 2px; }
 QSlider::handle:horizontal { background: #dce3f2; width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; }
 QSlider::sub-page:horizontal:disabled { background: #444; }
 QSlider::handle:horizontal:disabled { background: #666; }
-QScrollBar:vertical { background: #1e1e1e; width: 8px; }
-QScrollBar::handle:vertical { background: #3a3a3a; border-radius: 4px; min-height: 30px; }
+QLabel:disabled { color: #5c5c60; }
+QScrollBar:vertical { background: #1c1c1e; width: 8px; }
+QScrollBar::handle:vertical { background: #3a3a3f; border-radius: 4px; min-height: 30px; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 """
 
-GENERAL = "__general__"
+# разделы общих настроек: ключ → (название, значок, подзаголовок)
+SECTIONS = {
+    "startup": ("Запуск", "power", "Автозапуск вместе с Windows и ярлыки"),
+    "player": ("Плеер", "note", "Какой плеер показывать, если играет несколько"),
+    "weather": ("Погода", "weather", "Для экрана «ничего не играет» и угла плеера"),
+    "lyrics": ("Тексты песен", "lines", "Кеш текстов с lrclib.net"),
+}
+
+
+def nav_icon(kind: str) -> QIcon:
+    """Значки меню рисуем сами — в одном стиле с виджетом."""
+    pm = QPixmap(40, 40)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    c = QColor(C_ICON)
+    pen = QPen(c, 2.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    if kind == "power":
+        p.setPen(pen)
+        p.drawArc(QRectF(9, 10, 22, 22), 120 * 16, 300 * 16)
+        p.drawLine(QPointF(20, 6), QPointF(20, 19))
+    elif kind == "note":
+        draw_note(p, QPointF(19, 20), c, 1.55, 1.7)
+    elif kind == "weather":
+        draw_weather(p, QPointF(20, 21), "partly_day", c, 1.05, 1.9)
+    elif kind == "lines":
+        p.setPen(pen)
+        for y, x1 in ((11, 31), (20, 27), (29, 22)):
+            p.drawLine(QPointF(9, y), QPointF(x1, y))
+    elif kind == "widget":
+        p.setPen(QPen(c, 2.4))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(QRectF(6, 10, 28, 20), 5, 5)
+        p.setBrush(c)
+        p.setPen(Qt.NoPen)
+        p.drawRoundedRect(QRectF(10, 14, 9, 12), 2, 2)
+    p.end()
+    return QIcon(pm)
 
 
 class SettingsWindow(QWidget):
@@ -64,43 +125,117 @@ class SettingsWindow(QWidget):
         self.setWindowTitle(f"{APP_NAME} — настройки")
         self.setWindowIcon(app_icon())
         self.setStyleSheet(QSS)
-        self.resize(780, 640)
-        self.setMinimumSize(640, 420)
+        self.resize(860, 640)
+        self.setMinimumSize(720, 480)
         self._current = None
-        self._building = False
+        self._tab_of = {}         # какая вкладка открыта у каждого виджета
+        self._city_results = []
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-
-        side = QFrame(objectName="side")
-        side.setFixedWidth(220)
-        sv = QVBoxLayout(side)
-        sv.setContentsMargins(8, 10, 8, 10)
-        self.nav = QListWidget(objectName="nav")
-        self.nav.currentItemChanged.connect(lambda cur, _prev: self._show(cur.data(Qt.UserRole) if cur else None))
-        sv.addWidget(self.nav, 1)
-        row = QHBoxLayout()
-        self.btn_add = QPushButton("+ Добавить")
-        self.btn_add.setToolTip("Добавить ещё один виджет")
-        self.btn_add.clicked.connect(self._add)
-        self.btn_del = QPushButton("Удалить", objectName="danger")
-        self.btn_del.clicked.connect(self._delete)
-        row.addWidget(self.btn_add)
-        row.addWidget(self.btn_del)
-        sv.addLayout(row)
-        root.addWidget(side)
-
+        root.addWidget(self._build_side())
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         root.addWidget(self.scroll, 1)
+        self._fill_nav("startup")
 
-        self._fill_nav(GENERAL)
+    # ───────────── левая панель ─────────────
+    def _build_side(self):
+        side = QFrame(objectName="side")
+        side.setFixedWidth(236)
+        v = QVBoxLayout(side)
+        v.setContentsMargins(12, 16, 12, 12)
+        v.setSpacing(4)
+        brand = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(make_icon_pixmap(64).scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        logo.setStyleSheet("background: transparent;")
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        names.addWidget(QLabel(APP_NAME, objectName="brand"))
+        names.addWidget(QLabel(f"версия {VERSION}", objectName="brandSub"))
+        brand.addWidget(logo)
+        brand.addSpacing(6)
+        brand.addLayout(names, 1)
+        v.addLayout(brand)
+        v.addSpacing(12)
+        self.nav = QListWidget(objectName="nav")
+        self.nav.setIconSize(QSize(20, 20))
+        self.nav.currentItemChanged.connect(lambda cur, _p: self._show(cur.data(Qt.UserRole)) if cur else None)
+        v.addWidget(self.nav, 1)
+        b_dir = QPushButton("Папка с настройками и логом", objectName="link")
+        b_dir.clicked.connect(lambda: os.startfile(DATA_DIR) if hasattr(os, "startfile") else None)
+        v.addWidget(b_dir)
+        return side
 
-    # ───────────── навигация ─────────────
+    def _head_item(self, text: str, add_button: bool = False):
+        it = QListWidgetItem()
+        it.setFlags(Qt.NoItemFlags)
+        it.setSizeHint(QSize(10, 34))
+        self.nav.addItem(it)
+        w = QWidget()
+        w.setStyleSheet("background: transparent;")
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 10, 4, 0)
+        h.addWidget(QLabel(text.upper(), objectName="navHead"), 1)
+        if add_button:
+            b = QToolButton(objectName="navAdd")
+            b.setText("+")
+            b.setToolTip("Добавить виджет")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(self._add)
+            h.addWidget(b)
+        self.nav.setItemWidget(it, w)
+
+    def _widget_label(self, w: dict) -> str:
+        label = w.get("name") or WIDGET_TYPES[w["type"]].TITLE
+        return label + ("  · скрыт" if not w.get("enabled", True) else "")
+
+    def _fill_nav(self, select=None):
+        self.nav.blockSignals(True)
+        self.nav.clear()
+        self._head_item("Настройки")
+        for key, (title, icon, _sub) in SECTIONS.items():
+            it = QListWidgetItem(nav_icon(icon), title)
+            it.setData(Qt.UserRole, key)
+            self.nav.addItem(it)
+        self._head_item("Виджеты", add_button=True)
+        wicon = nav_icon("widget")
+        for w in self.m.cfg["widgets"]:
+            if w.get("type") in WIDGET_TYPES:
+                it = QListWidgetItem(wicon, self._widget_label(w))
+                it.setData(Qt.UserRole, w["id"])
+                self.nav.addItem(it)
+        self.nav.blockSignals(False)
+        self._select(select or self._current or "startup")
+
+    def _select(self, key):
+        for i in range(self.nav.count()):
+            if self.nav.item(i).data(Qt.UserRole) == key:
+                self.nav.setCurrentRow(i)
+                self._show(key)
+                return
+        self._select("startup") if key != "startup" else None
+
+    def select_index(self, i: int):
+        """i-й выбираемый пункт меню (для снимков: --page N)."""
+        keys = [self.nav.item(j).data(Qt.UserRole) for j in range(self.nav.count())
+                if self.nav.item(j).data(Qt.UserRole)]
+        if 0 <= i < len(keys):
+            self._select(keys[i])
+
+    def _update_nav_labels(self):
+        for i in range(self.nav.count()):
+            it = self.nav.item(i)
+            w = self.m.widget_cfg(it.data(Qt.UserRole)) if it.data(Qt.UserRole) else None
+            if w is not None:
+                it.setText(self._widget_label(w))
+
+    # ───────────── открыть / обновить ─────────────
     def open(self, select: str | None = None):
-        self._fill_nav(select or self._current or GENERAL)
+        self._fill_nav(select or self._current or "startup")
         self.show()
         self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
         self.raise_()
@@ -110,105 +245,77 @@ class SettingsWindow(QWidget):
         super().showEvent(e)
         system.dark_title_bar(self)
 
-    def _fill_nav(self, select=None):
-        self.nav.blockSignals(True)
-        self.nav.clear()
-        it = QListWidgetItem("⚙  Общие")
-        it.setData(Qt.UserRole, GENERAL)
-        self.nav.addItem(it)
-        for w in self.m.cfg["widgets"]:
-            if w.get("type") not in WIDGET_TYPES:
-                continue
-            label = "♫  " + (w.get("name") or WIDGET_TYPES[w["type"]].TITLE)
-            if not w.get("enabled", True):
-                label += "  (скрыт)"
-            it = QListWidgetItem(label)
-            it.setData(Qt.UserRole, w["id"])
-            self.nav.addItem(it)
-        self.nav.blockSignals(False)
-        target = select or GENERAL
-        for i in range(self.nav.count()):
-            if self.nav.item(i).data(Qt.UserRole) == target:
-                self.nav.setCurrentRow(i)
-                break
-        else:
-            self.nav.setCurrentRow(0)
-        if self.nav.currentItem() is not None:
-            self._show(self.nav.currentItem().data(Qt.UserRole))
-
     def refresh(self, wid: str):
-        """Значение поменяли не отсюда (например, из меню виджета) — перерисовать."""
+        """Значение поменяли не отсюда (меню виджета, панель редактирования) — перерисовать."""
         if not self.isVisible():
             return
         if wid == self._current:
-            self._fill_nav(wid)
-        else:
-            self._update_nav_labels()
-
-    def _update_nav_labels(self):
-        for i in range(self.nav.count()):
-            it = self.nav.item(i)
-            w = self.m.widget_cfg(it.data(Qt.UserRole))
-            if w is not None:
-                label = "♫  " + (w.get("name") or WIDGET_TYPES[w["type"]].TITLE)
-                if not w.get("enabled", True):
-                    label += "  (скрыт)"
-                it.setText(label)
+            self._show(wid)
+        self._update_nav_labels()
 
     def _show(self, key):
         if key is None:
             return
         self._current = key
-        self.btn_del.setEnabled(key != GENERAL)
-        page = self._general_page() if key == GENERAL else self._widget_page(key)
-        if page is not None:
-            old = self.scroll.takeWidget()
-            if old is not None:  # deleteLater: страницу могли пересобрать из её же кнопки
-                old.deleteLater()
-            self.scroll.setWidget(page)
+        page = self._section_page(key) if key in SECTIONS else self._widget_page(key)
+        if page is None:
+            return
+        old = self.scroll.takeWidget()
+        if old is not None:  # deleteLater: страницу могли пересобрать из её же кнопки
+            old.deleteLater()
+        self.scroll.setWidget(page)
 
-    def _page(self, title: str, subtitle: str):
+    def _page(self, title: str, subtitle: str, buttons=()):
         page = QWidget()
         v = QVBoxLayout(page)
-        v.setContentsMargins(28, 22, 28, 22)
-        v.setSpacing(6)
-        h = QLabel(title, objectName="h1")
-        v.addWidget(h)
+        v.setContentsMargins(30, 24, 30, 24)
+        v.setSpacing(14)
+        head = QHBoxLayout()
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        t = QLabel(title, objectName="h1")
+        titles.addWidget(t)
         if subtitle:
-            v.addWidget(QLabel(subtitle, objectName="sub"))
-        form = QFormLayout()
-        form.setContentsMargins(0, 14, 0, 0)
-        form.setHorizontalSpacing(18)
-        form.setVerticalSpacing(10)
-        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        v.addLayout(form)
+            titles.addWidget(QLabel(subtitle, objectName="sub"))
+        head.addLayout(titles, 1)
+        for b in buttons:
+            head.addWidget(b, 0, Qt.AlignTop)
+        v.addLayout(head)
+        return page, v, t
+
+    # ───────────── общие разделы ─────────────
+    def _section_page(self, key):
+        title, _icon, sub = SECTIONS[key]
+        page, v, _t = self._page(title, sub)
+        getattr(self, f"_sec_{key}")(v)
         v.addStretch(1)
-        return page, v, form
+        return page
 
-    # ───────────── «Общие» ─────────────
-    def _general_page(self):
-        page, v, form = self._page("Общие", f"{APP_NAME} {VERSION}")
-
-        form.addRow(QLabel("Запуск", objectName="section"))
-        auto = QCheckBox("Запускать вместе с Windows")
-        auto.setChecked(system.autostart_enabled())
+    def _sec_startup(self, v):
+        frame, form = card("Автозапуск")
+        auto = SwitchRow("Запускать вместе с Windows", system.autostart_enabled())
         auto.toggled.connect(self._set_autostart)
         form.addRow(auto)
+        v.addWidget(frame)
 
-        sc_row = QHBoxLayout()
+        frame, form = card("Ярлыки")
         self.sc_label = QLabel()
+        form.addRow(self.sc_label)
+        row = QHBoxLayout()
+        row.setSpacing(8)
         b_make = QPushButton("Создать ярлыки")
         b_make.clicked.connect(self._make_shortcuts)
         b_del = QPushButton("Убрать")
         b_del.clicked.connect(self._remove_shortcuts)
-        sc_row.addWidget(self.sc_label, 1)
-        sc_row.addWidget(b_make)
-        sc_row.addWidget(b_del)
-        form.addRow("Ярлыки", sc_row)
+        row.addWidget(b_make)
+        row.addWidget(b_del)
+        row.addStretch(1)
+        form.addRow(row)
         self._update_shortcut_label()
+        v.addWidget(frame)
 
-        form.addRow(QLabel("Плеер", objectName="section"))
+    def _sec_player(self, v):
+        frame, form = card("Предпочитаемый плеер")
         player = QComboBox()
         player.setEditable(True)
         names = ["Spotify"]
@@ -219,53 +326,58 @@ class SettingsWindow(QWidget):
         player.addItems(names)
         player.setCurrentText(self.m.general.get("preferred_app") or "")
         player.editTextChanged.connect(lambda t: self.m.set_general("preferred_app", t.strip()))
-        form.addRow("Предпочитать", player)
+        form.addRow("Плеер", player)
         found = ", ".join(self.m.session_ids()) or "ничего"
-        form.addRow("", _hint(f"Если музыка играет в нескольких программах, виджет покажет эту. "
-                              f"Сейчас найдено: {found}."))
+        form.addRow(hint_label(f"Если музыка играет в нескольких программах, виджет покажет эту. "
+                               f"Сейчас найдено: {found}."))
+        v.addWidget(frame)
 
-        form.addRow(QLabel("Погода", objectName="section"))
-        w_on = QCheckBox("Показывать погоду, когда музыка не играет")
-        w_on.setChecked(bool(self.m.general.get("weather_enabled", True)))
+    def _sec_weather(self, v):
+        frame, form = card("Погода")
+        w_on = SwitchRow("Показывать погоду", bool(self.m.general.get("weather_enabled", True)))
         w_on.toggled.connect(lambda on: self.m.set_general("weather_enabled", on))
         form.addRow(w_on)
-        city_row = QHBoxLayout()
+        v.addWidget(frame)
+
+        frame, form = card("Город")
+        row = QHBoxLayout()
         self.city_edit = QLineEdit()
         self.city_edit.setPlaceholderText("например, Москва")
         self.city_edit.setText((self.m.general.get("weather_place") or "").split(",")[0])
         self.city_edit.returnPressed.connect(self._find_city)
-        b_find = QPushButton("Найти")
+        b_find = QPushButton("Найти", objectName="primary")
         b_find.clicked.connect(self._find_city)
-        city_row.addWidget(self.city_edit, 1)
-        city_row.addWidget(b_find)
-        form.addRow("Город", city_row)
+        row.addWidget(self.city_edit, 1)
+        row.addWidget(b_find)
+        form.addRow(row)
         self.city_choice = QComboBox()
         self.city_choice.hide()
         self.city_choice.activated.connect(self._pick_city)
-        form.addRow("", self.city_choice)
-        self.city_label = _hint("")
-        form.addRow("", self.city_label)
+        form.addRow(self.city_choice)
+        self.city_label = hint_label("")
+        form.addRow(self.city_label)
         self._update_city_label()
+        v.addWidget(frame)
 
-        form.addRow(QLabel("Тексты песен", objectName="section"))
-        cache_row = QHBoxLayout()
+    def _sec_lyrics(self, v):
+        frame, form = card("Кеш текстов")
+        row = QHBoxLayout()
         self.cache_label = QLabel()
-        b_cache = QPushButton("Очистить кеш")
+        b_cache = QPushButton("Очистить")
         b_cache.clicked.connect(self._clear_cache)
-        cache_row.addWidget(self.cache_label, 1)
-        cache_row.addWidget(b_cache)
-        form.addRow("Кеш", cache_row)
+        row.addWidget(self.cache_label, 1)
+        row.addWidget(b_cache)
+        form.addRow(row)
         self._update_cache_label()
-
         limit = QComboBox()
         opts = [(0, "без ограничения"), (1, "1 МБ  (≈250 песен)"), (5, "5 МБ  (≈1 200 песен)"),
                 (20, "20 МБ  (≈5 000 песен)"), (100, "100 МБ  (≈25 000 песен)")]
         cur = int(self.m.general.get("cache_limit_mb") or 0)
-        if cur not in [v for v, _ in opts]:
+        if cur not in [x for x, _ in opts]:
             opts.append((cur, f"{cur} МБ"))
-        for _v, lbl in opts:
+        for _x, lbl in opts:
             limit.addItem(lbl)
-        limit.setCurrentIndex([v for v, _ in opts].index(cur))
+        limit.setCurrentIndex([x for x, _ in opts].index(cur))
 
         def set_limit(i):
             self.m.set_general("cache_limit_mb", opts[i][0])
@@ -273,16 +385,12 @@ class SettingsWindow(QWidget):
 
         limit.currentIndexChanged.connect(set_limit)
         form.addRow("Ограничение", limit)
-        form.addRow("", _hint("Тексты берутся с lrclib.net и сохраняются на диск, чтобы не скачивать заново. "
-                              "Когда кеш больше ограничения, удаляются тексты песен, "
-                              "которые дольше всех не играли."))
+        form.addRow(hint_label("Тексты берутся с lrclib.net и сохраняются на диск, чтобы не скачивать заново. "
+                               "Когда кеш больше ограничения, удаляются тексты песен, которые дольше всех "
+                               "не играли."))
+        v.addWidget(frame)
 
-        form.addRow(QLabel("Прочее", objectName="section"))
-        b_dir = QPushButton("Открыть папку с настройками и логом")
-        b_dir.clicked.connect(lambda: os.startfile(DATA_DIR) if hasattr(os, "startfile") else None)
-        form.addRow(b_dir)
-        return page
-
+    # — запуск —
     def _set_autostart(self, on: bool):
         try:
             system.set_autostart(on)
@@ -290,7 +398,8 @@ class SettingsWindow(QWidget):
             QMessageBox.warning(self, APP_NAME, f"Не получилось изменить автозапуск:\n{e}")
 
     def _update_shortcut_label(self):
-        self.sc_label.setText("есть в «Пуске» и на рабочем столе" if system.shortcuts_exist() else "нет")
+        self.sc_label.setText("Ярлыки есть в «Пуске» и на рабочем столе." if system.shortcuts_exist()
+                              else "Ярлыков нет.")
 
     def _make_shortcuts(self):
         self.setCursor(Qt.WaitCursor)
@@ -333,16 +442,13 @@ class SettingsWindow(QWidget):
             self.city_label.setText(f"«{name}» не найден. Попробуй написать иначе.")
             return
         self._city_results = found
-        if len(found) == 1:
-            self.city_choice.hide()
-            self._pick_city(0)
-            return
         self.city_choice.clear()
         for r in found:
             self.city_choice.addItem(r["place"])
-        self.city_choice.show()
+        self.city_choice.setVisible(len(found) > 1)
         self._pick_city(0)
-        self.city_label.setText(self.city_label.text() + " Если не тот — выбери в списке выше.")
+        if len(found) > 1:
+            self.city_label.setText(self.city_label.text() + " Если не тот — выбери в списке выше.")
 
     def _pick_city(self, i):
         r = self._city_results[i]
@@ -351,11 +457,12 @@ class SettingsWindow(QWidget):
         self.m.set_general("weather_place", r["place"])
         self._update_city_label()
 
+    # — кеш —
     def _update_cache_label(self):
         n, size = cache_size()
         mb = size / 1024 / 1024
-        self.cache_label.setText(f"песен: {n}, занято {mb:.1f} МБ" if mb >= 0.1 else
-                                 f"песен: {n}, занято {size / 1024:.0f} КБ")
+        self.cache_label.setText(f"Песен: {n}, занято {mb:.1f} МБ" if mb >= 0.1 else
+                                 f"Песен: {n}, занято {size / 1024:.0f} КБ")
 
     def _clear_cache(self):
         clear_cache()
@@ -367,21 +474,62 @@ class SettingsWindow(QWidget):
         if w is None:
             return None
         cls = WIDGET_TYPES[w["type"]]
-        page, v, form = self._page(w.get("name") or cls.TITLE, f"Тип: {cls.TITLE}")
-        title_label = page.findChild(QLabel, "h1")
-        holder = {}
+        b_edit = QPushButton("✎  Редактировать на экране", objectName="primary")
+        b_edit.clicked.connect(lambda: self.m.edit_widget(wid))
+        b_full = QPushButton("⛶  Во весь экран")
+        b_full.clicked.connect(lambda: self.m.open_fullscreen(wid))
+        page, v, title = self._page(w.get("name") or cls.TITLE, f"Виджет «{cls.TITLE}»", (b_full, b_edit))
+
+        tabs = split_tabs(cls.fields())
+        bar = QFrame(objectName="tabbar")
+        bh = QHBoxLayout(bar)
+        bh.setContentsMargins(4, 4, 4, 4)
+        bh.setSpacing(2)
+        group = QButtonGroup(bar)
+        stack = QStackedWidget()
+        updaters = []
 
         def set_(key, value):
             self.m.set_value(wid, key, value, source=self)
             if key == "name":
-                title_label.setText(value or cls.TITLE)
+                title.setText(value or cls.TITLE)
+            if key in ("name", "enabled"):
                 self._update_nav_labels()
-            elif key == "enabled":
-                self._update_nav_labels()
-            holder["deps"]()
+            for u in updaters:
+                u()
 
-        holder["deps"] = build_form(form, cls.fields(), w, set_, lambda key: self.m.run_action(wid, key),
-                                    lambda text: QLabel(text, objectName="section"))
+        def action(key):
+            if key == "delete_widget":
+                self._delete(wid)
+            else:
+                self.m.run_action(wid, key)
+
+        for i, (tab_name, sections) in enumerate(tabs):
+            b = QPushButton(tab_name)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            group.addButton(b, i)
+            bh.addWidget(b)
+            content = QWidget()
+            cv = QVBoxLayout(content)
+            cv.setContentsMargins(0, 0, 0, 0)
+            cv.setSpacing(14)
+            updaters.append(build_cards(cv, sections, w, set_, action))
+            cv.addStretch(1)
+            stack.addWidget(content)
+        bh.addStretch(1)
+        idx = min(self._tab_of.get(wid, 0), len(tabs) - 1)
+        group.button(idx).setChecked(True)
+        stack.setCurrentIndex(idx)
+
+        def switch(i):
+            self._tab_of[wid] = i
+            stack.setCurrentIndex(i)
+
+        group.idClicked.connect(switch)
+        v.addWidget(bar)
+        v.addWidget(stack)
+        v.addStretch(1)
         return page
 
     # ───────────── добавить / удалить ─────────────
@@ -389,20 +537,19 @@ class SettingsWindow(QWidget):
         wid = self.m.add_widget("now_playing")
         self._fill_nav(wid)
 
-    def _delete(self):
-        wid = self._current
-        w = self.m.widget_cfg(wid) if wid and wid != GENERAL else None
+    def _delete(self, wid):
+        w = self.m.widget_cfg(wid)
         if w is None:
             return
         box = QMessageBox(self)
         box.setWindowTitle(APP_NAME)
         box.setText(f"Удалить виджет «{w.get('name') or 'без названия'}»?")
         box.setInformativeText("Его настройки пропадут. Если нужно просто убрать с экрана — "
-                               "сними галочку «Показывать виджет».")
+                               "выключи «Показывать виджет».")
         yes = box.addButton("Удалить", QMessageBox.AcceptRole)
         box.addButton("Отмена", QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is yes:
             self.m.remove_widget(wid)
             self._current = None
-            self._fill_nav(GENERAL)
+            self._fill_nav("startup")

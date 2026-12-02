@@ -69,8 +69,8 @@ class EditPanel(QWidget):
         v.addLayout(form)
 
         cls = WIDGET_TYPES[w["type"]]
-        fields = [dict(f, hint=None) if f.get("key") in ("size_top", "color_accent", "color_text") else f
-                  for f in cls.edit_fields()]  # на панели без длинных подсказок
+        # на панели без длинных подсказок и с полными подписями (карточек с заголовками тут нет)
+        fields = [dict(f, hint=None, label=f.get("panel_label", f.get("label", ""))) for f in cls.edit_fields()]
         holder = {}
 
         def set_(key, value):

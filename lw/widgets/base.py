@@ -43,18 +43,21 @@ COMMON_DEFAULTS = {
 
 # описание полей для окна настроек и панели редактирования (см. lw/fields.py)
 COMMON_FIELDS = [
-    {"key": "edit_on_screen", "label": "", "kind": "action", "text": "✎  Редактировать на экране"},
-    {"key": "name", "label": "Название", "kind": "text"},
+    {"section": "Виджет", "tab": "Основное"},
     {"key": "enabled", "label": "", "kind": "bool", "text": "Показывать виджет"},
+    {"key": "name", "label": "Название", "kind": "text"},
     {"key": "layer", "label": "Где показывать", "kind": "choice",
      "options": [("desktop", "на рабочем столе"), ("top", "поверх всех окон")]},
-    {"key": "size", "label": "Размер на рабочем столе", "kind": "slider", "min": 50, "max": 200, "step": 5,
-     "unit": "%", "factor": 0.01},
-    {"key": "size_top", "label": "Размер поверх окон", "kind": "slider", "min": 50, "max": 200, "step": 5,
-     "unit": "%", "factor": 0.01, "fallback": "size",
-     "hint": "100% — как на исходном скриншоте. Можно сделать, например, большой виджет на рабочем "
-             "столе и маленький — поверх окон во время работы."},
+    {"section": "Размер и место"},
+    {"key": "size", "label": "На рабочем столе", "panel_label": "Размер на рабочем столе", "kind": "slider",
+     "min": 50, "max": 200, "step": 5, "unit": "%", "factor": 0.01},
+    {"key": "size_top", "label": "Поверх окон", "panel_label": "Размер поверх окон", "kind": "slider",
+     "min": 50, "max": 200, "step": 5, "unit": "%", "factor": 0.01, "fallback": "size",
+     "hint": "100% — как на исходном скриншоте. Например: большой на рабочем столе и маленький "
+             "поверх окон во время работы."},
     {"key": "reset_position", "label": "", "kind": "action", "text": "Вернуть в правый верхний угол"},
+    {"section": "Удаление"},
+    {"key": "delete_widget", "label": "", "kind": "action", "text": "Удалить этот виджет", "danger": True},
 ]
 
 

@@ -101,8 +101,11 @@ def main():
     if settings_shot:
         def grab_settings():
             mgr.open_settings()
-            page = int(_arg(args, "--page", "0"))
-            mgr.settings.nav.setCurrentRow(page)
+            mgr.settings.select_index(int(_arg(args, "--page", "0")))
+            if _arg(args, "--tab"):  # вкладка на странице виджета
+                from PySide6.QtWidgets import QButtonGroup
+                for g in mgr.settings.scroll.widget().findChildren(QButtonGroup):
+                    g.button(int(_arg(args, "--tab"))).click()
             QTimer.singleShot(400, lambda: (mgr.settings.grab().save(settings_shot), app.quit()))
         QTimer.singleShot(800, grab_settings)
 

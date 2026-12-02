@@ -1,13 +1,17 @@
 """Поля настроек по описанию из FIELDS виджета. Общие для окна настроек и панели редактирования.
 
 kind: text | bool | choice | slider (min/max/step/unit/factor, fallback) | seconds | font | color | action
+Разметка: {"section": "Заголовок карточки", "tab": "Вкладка"} — начинает карточку (и вкладку).
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFontComboBox,
-                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFontComboBox,
+                               QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider,
+                               QVBoxLayout, QWidget)
+
+ACCENT = QColor(128, 144, 173)
 
 
 def hint_label(text: str) -> QLabel:
@@ -15,6 +19,74 @@ def hint_label(text: str) -> QLabel:
     lb.setObjectName("hint")
     lb.setWordWrap(True)
     return lb
+
+
+class Switch(QAbstractButton):
+    """Переключатель-«таблетка» вместо галочки, с короткой анимацией."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(40, 22)
+        self._t = 0.0
+        self._anim = QVariantAnimation(self, duration=120)
+        self._anim.valueChanged.connect(self._step)
+        self.toggled.connect(self._animate)
+
+    def _step(self, v):
+        self._t = float(v)
+        self.update()
+
+    def _animate(self, on):
+        self._anim.stop()
+        self._anim.setStartValue(self._t)
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+
+    def setChecked(self, on):
+        super().setChecked(on)
+        self._anim.stop()
+        self._t = 1.0 if on else 0.0
+        self.update()
+
+    def sizeHint(self):
+        return QSize(40, 22)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        off, on = QColor(60, 60, 64), ACCENT
+        track = QColor(round(off.red() + (on.red() - off.red()) * self._t),
+                       round(off.green() + (on.green() - off.green()) * self._t),
+                       round(off.blue() + (on.blue() - off.blue()) * self._t))
+        if not self.isEnabled():
+            track.setAlpha(90)
+        p.setPen(Qt.NoPen)
+        p.setBrush(track)
+        p.drawRoundedRect(QRectF(0, 0, 40, 22), 11, 11)
+        p.setBrush(QColor(240, 242, 246) if self.isEnabled() else QColor(120, 120, 120))
+        p.drawEllipse(QRectF(2 + 18 * self._t, 2, 18, 18))
+
+
+class SwitchRow(QWidget):
+    """Текст слева, переключатель справа; клик по тексту тоже переключает."""
+
+    def __init__(self, text: str, checked: bool):
+        super().__init__()
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 2, 0, 2)
+        self.label = QLabel(text)
+        self.label.setWordWrap(True)
+        self.switch = Switch()
+        self.switch.setChecked(checked)
+        h.addWidget(self.label, 1)
+        h.addWidget(self.switch, 0, Qt.AlignVCenter)
+        self.toggled = self.switch.toggled
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.isEnabled():
+            self.switch.toggle()
 
 
 def _swatch(c: QColor) -> QIcon:
@@ -42,10 +114,9 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
         return e
 
     if kind == "bool":
-        c = QCheckBox(f.get("text", ""))
-        c.setChecked(bool(val))
-        c.toggled.connect(lambda on: on_set(key, on))
-        return c
+        row = SwitchRow(f.get("text", ""), bool(val))
+        row.toggled.connect(lambda on: on_set(key, on))
+        return row
 
     if kind == "choice":
         c = QComboBox()
@@ -137,9 +208,16 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
         return b
 
     if kind == "action":
+        box = QWidget()
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 0, 0)
         b = QPushButton(f.get("text", key))
+        if f.get("danger"):
+            b.setObjectName("danger")
         b.clicked.connect(lambda: on_action(key))
-        return b
+        h.addWidget(b)
+        h.addStretch(1)
+        return box
 
     return QLabel(f"(неизвестное поле {kind})")
 
@@ -158,11 +236,11 @@ def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, se
         if label is not None:
             form.addRow(label, field)
         else:
-            form.addRow("", field)
+            form.addRow(field)  # переключатели и кнопки — на всю ширину
         parts = [field] + ([label] if label is not None else [])
         if f.get("hint"):
             hint = hint_label(f["hint"])
-            form.addRow("", hint)
+            form.addRow("", hint) if label is not None else form.addRow(hint)
             parts.append(hint)
         if f.get("enabled_if"):
             deps.append((f["enabled_if"], parts))
@@ -174,3 +252,64 @@ def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, se
 
     update_deps()
     return update_deps
+
+
+def card(title: str | None = None):
+    """Карточка-группа: рамка со скруглением, заголовок и форма внутри. → (frame, form)"""
+    frame = QFrame()
+    frame.setObjectName("card")
+    v = QVBoxLayout(frame)
+    v.setContentsMargins(18, 14, 18, 16)
+    v.setSpacing(10)
+    if title:
+        t = QLabel(title.upper())
+        t.setObjectName("cardTitle")
+        v.addWidget(t)
+    form = QFormLayout()
+    form.setContentsMargins(0, 0, 0, 0)
+    form.setHorizontalSpacing(18)
+    form.setVerticalSpacing(10)
+    form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+    form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+    v.addLayout(form)
+    return frame, form
+
+
+def split_tabs(fields: list) -> list:
+    """[(вкладка, [(заголовок карточки, [поля])])] по разметке section/tab."""
+    tabs, cur_tab, cur_sec = [], None, None
+    for f in fields:
+        if "section" in f:
+            tab = f.get("tab") or (cur_tab[0] if cur_tab else "Основное")
+            if cur_tab is None or tab != cur_tab[0]:
+                cur_tab = (tab, [])
+                tabs.append(cur_tab)
+            cur_sec = (f["section"], [])
+            cur_tab[1].append(cur_sec)
+            continue
+        if cur_sec is None:
+            cur_tab = ("Основное", [])
+            tabs.append(cur_tab)
+            cur_sec = (None, [])
+            cur_tab[1].append(cur_sec)
+        cur_sec[1].append(f)
+    # одноимённые вкладки, встреченные не подряд, — склеиваем
+    merged = {}
+    for name, secs in tabs:
+        merged.setdefault(name, []).extend(secs)
+    return list(merged.items())
+
+
+def build_cards(layout, sections: list, cfg: dict, on_set, on_action):
+    """Карточки в вертикальный layout. Возвращает функцию обновления enabled_if."""
+    updaters = []
+    for title, fields in sections:
+        frame, form = card(title)
+        updaters.append(build_form(form, fields, cfg, on_set, on_action))
+        layout.addWidget(frame)
+
+    def update_all():
+        for u in updaters:
+            u()
+
+    return update_all
