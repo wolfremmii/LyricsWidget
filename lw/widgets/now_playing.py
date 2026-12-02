@@ -72,6 +72,7 @@ class NowPlayingWidget(BaseWidget):
         "compact": False,              # сворачиваться в полоску
         "compact_expand": "hover",     # hover — разворачивать при наведении, click — по клику
         "compact_opacity": 0.75,       # непрозрачность полоски
+        "weather_in_player": True,     # маленькая погода в углу плеера
     }
     FIELDS = [
         {"section": "Цвета и форма"},
@@ -86,6 +87,7 @@ class NowPlayingWidget(BaseWidget):
         {"key": "bg_opacity", "label": "Непрозрачность фона", "kind": "slider", "min": 40, "max": 100, "step": 1,
          "unit": "%", "factor": 0.01},
         {"key": "font_family", "label": "Шрифт", "kind": "font"},
+        {"key": "weather_in_player", "label": "", "kind": "bool", "text": "Маленькая погода в углу плеера"},
         {"section": "Компактный режим"},
         {"key": "compact", "label": "", "kind": "bool",
          "text": "Сворачивать в полоску, когда не нужен"},
@@ -154,6 +156,7 @@ class NowPlayingWidget(BaseWidget):
         self.f_i_label = font(fam, 13)
         self.f_i_title = font(fam, 16, QFont.Bold)
         self.f_i_sub = font(fam, 14)
+        self.f_w_small = font(fam, 13)
 
     @property
     def radius(self) -> float:
@@ -526,6 +529,24 @@ class NowPlayingWidget(BaseWidget):
         draw_prev(p, BTN["prev"], col("prev"))
         (draw_pause if st.playing else draw_play)(p, BTN["toggle"], col("toggle"))
         draw_next(p, BTN["next"], col("next"))
+        self._paint_corner_weather(p)
+
+    def _paint_corner_weather(self, p: QPainter):
+        """Погода «еле заметной деталью» в правом верхнем углу, слева от ноты."""
+        wd = self.weather
+        if not wd or not self.cfg.get("weather_in_player", True):
+            return
+        temp = fmt_temp(wd["temp"])
+        right = NOTE_C.x() - 20
+        tw = QFontMetricsF(self.f_w_small).horizontalAdvance(temp)
+        p.save()
+        p.setOpacity(p.opacity() * 0.8)
+        p.setFont(self.f_w_small)
+        p.setPen(self.pal.time)
+        p.drawText(QRectF(right - tw - 2, NOTE_C.y() - 10, tw + 4, 20), Qt.AlignRight | Qt.AlignVCenter, temp)
+        draw_weather(p, QPointF(right - tw - 15, NOTE_C.y() - 0.5), weather_kind(wd["code"], wd["is_day"]),
+                     self.pal.time, 0.62, 1.7)
+        p.restore()
 
     def _paint_idle(self, p: QPainter):
         """Ничего не играет: крупные часы и дата, погода справа, внизу — последний трек."""
