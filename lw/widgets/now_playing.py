@@ -30,7 +30,8 @@ BAR_Y = 128.0
 CTRL_Y = 186.0
 BTN = {"repeat": QPointF(295, CTRL_Y), "prev": QPointF(331, CTRL_Y),
        "toggle": QPointF(367, CTRL_Y), "next": QPointF(403, CTRL_Y)}
-FULL_BTN = QPointF(458, CTRL_Y)   # маленькая кнопка «во весь экран» справа от кнопок
+FULL_BTN = QPointF(COVER.right() - 20, COVER.bottom() - 20)  # «во весь экран»: в углу обложки,
+FULL_R = 14.0                                                # видна только при наведении на виджет
 LYR_X, LYR_W = 32.0, 410.0
 LYR_ANCHOR = 104.0
 LYR_GAP = 10.5
@@ -195,6 +196,7 @@ class NowPlayingWidget(BaseWidget):
         self.error = None
         self.expanded = False
         self.pal = Palette(cfg)
+        self.full_btn_alpha = 0.0       # видимость кнопки «во весь экран» на обложке
         self.last_track = None          # экран «ничего не играет»
         self.idle_cover: QPixmap | None = None
         self.weather = None
@@ -492,6 +494,14 @@ class NowPlayingWidget(BaseWidget):
         if self.fade < 1.0:
             self.fade = min(1.0, self.fade + dt / 0.18)
         animating = self.fade < 1.0
+        # кнопка на обложке: видна, пока курсор над виджетом (в режиме плеера)
+        want = 1.0 if (self.underMouse() and self.mode == "player" and not self.collapsed
+                       and not self.idle and not self.editing) else 0.0
+        if self.full_btn_alpha != want:
+            step = dt / 0.18
+            self.full_btn_alpha = min(want, self.full_btn_alpha + step) if want > self.full_btn_alpha \
+                else max(want, self.full_btn_alpha - step)
+            animating = True
         if self.mode == "lyrics" and not self.collapsed:
             target = self._lyrics_target()
             adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
@@ -618,12 +628,26 @@ class NowPlayingWidget(BaseWidget):
         draw_prev(p, BTN["prev"], col("prev"))
         (draw_pause if st.playing else draw_play)(p, BTN["toggle"], col("toggle"))
         draw_next(p, BTN["next"], col("next"))
-        # «во весь экран» — мелко и приглушённо, ярче при наведении
-        fc = pal.icon_hover if self.hover == "fullscreen" else pal.time
-        if self.press and self.press["target"] == "fullscreen":
-            fc = QColor(fc).darker(125)
-        draw_expand(p, FULL_BTN, fc, 5.5, 3.2, 1.6)
+        self._paint_full_button(p)
         self._paint_corner_weather(p)
+
+    def _paint_full_button(self, p: QPainter):
+        """Кнопка «во весь экран» поверх угла обложки: тёмный полупрозрачный кружок со значком.
+        Плавно появляется, когда курсор над виджетом, и прячется, когда уходит."""
+        a = smooth(self.full_btn_alpha)
+        if a <= 0.01:
+            return
+        p.save()
+        p.setOpacity(p.opacity() * a)
+        hot = self.hover == "fullscreen"
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 175 if hot else 130))
+        p.drawEllipse(FULL_BTN, FULL_R, FULL_R)
+        c = QColor(255, 255, 255) if hot else QColor(235, 235, 240)
+        if self.press and self.press["target"] == "fullscreen":
+            c = c.darker(125)
+        draw_expand(p, FULL_BTN, c, 5.2, 3.0, 1.6)
+        p.restore()
 
     def _paint_corner_weather(self, p: QPainter):
         """Погода «еле заметной деталью» в правом верхнем углу, слева от ноты."""
@@ -830,7 +854,7 @@ class NowPlayingWidget(BaseWidget):
             for name, c in BTN.items():
                 if abs(pt.x() - c.x()) <= 16 and abs(pt.y() - c.y()) <= 16:
                     return name
-            if abs(pt.x() - FULL_BTN.x()) <= 13 and abs(pt.y() - FULL_BTN.y()) <= 13:
+            if (pt - FULL_BTN).manhattanLength() <= FULL_R + 6:
                 return "fullscreen"
             if COL_X0 - 4 <= pt.x() <= COL_X1 + 4 and abs(pt.y() - BAR_Y) <= 9:
                 return "progress"
