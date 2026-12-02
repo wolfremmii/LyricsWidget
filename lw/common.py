@@ -22,6 +22,8 @@ DATA_DIR = _data_dir()
 CACHE_DIR = os.path.join(DATA_DIR, "cache")
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 LOG_PATH = os.path.join(DATA_DIR, "log.txt")
+LAST_TRACK_PATH = os.path.join(DATA_DIR, "last_track.json")   # для экрана «ничего не играет»
+LAST_COVER_PATH = os.path.join(DATA_DIR, "last_cover.img")
 # номер в имени — чтобы после смены рисунка Windows не показывала старую иконку из своего кеша
 ICON_PATH = os.path.join(DATA_DIR, "icon-v2.ico")
 
@@ -53,6 +55,10 @@ GENERAL_DEFAULTS = {
     "preferred_app": "Spotify",   # какой плеер предпочитать, если играет несколько
     "first_run_done": False,      # автозапуск и ярлыки уже настроены
     "cache_limit_mb": 20,         # лимит кеша текстов, 0 — без ограничения
+    "weather_enabled": True,      # погода на экране «ничего не играет»
+    "weather_place": "",          # город, найденный в настройках (например, «Москва, Россия»)
+    "weather_lat": None,
+    "weather_lon": None,
 }
 
 

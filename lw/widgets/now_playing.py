@@ -14,9 +14,10 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication
     QPixmap
 
 from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, crop_spotify_thumb, draw_next,
-                    draw_note, draw_pause, draw_play, draw_prev, draw_repeat, fmt_time, font)
+                    draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
 from ..lyrics import Lyrics
 from ..media import TrackState
+from ..weather import fmt_temp, weather_kind
 from .base import BaseWidget
 
 # карточка
@@ -40,6 +41,19 @@ S_BAR_Y = 41.5
 
 MARGIN = 24  # отступ от края экрана по умолчанию
 COLOR_KEYS = ("color_bg", "color_text", "color_accent")
+
+# экран «ничего не играет»: часы, дата, погода, последний трек
+I_COVER = QRectF(32, 156, 52, 52)
+I_TEXT_X = 98.0
+I_PLAY = QPointF(447, 182)
+WEEKDAYS = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
+MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября",
+          "октября", "ноября", "декабря")
+
+
+def ru_date(t=None) -> str:
+    lt = time.localtime(t)
+    return f"{WEEKDAYS[lt.tm_wday]}, {lt.tm_mday} {MONTHS[lt.tm_mon - 1]}"
 
 
 class NowPlayingWidget(BaseWidget):
@@ -106,6 +120,9 @@ class NowPlayingWidget(BaseWidget):
         self.error = None
         self.expanded = False
         self.pal = Palette(cfg)
+        self.last_track = None          # экран «ничего не играет»
+        self.idle_cover: QPixmap | None = None
+        self.weather = None
         self._last_tick = time.monotonic()
 
         self._enter_timer = QTimer(self, singleShot=True, interval=180)
@@ -131,6 +148,12 @@ class NowPlayingWidget(BaseWidget):
         self.f_status = font(fam, 15)
         self.f_s_title = font(fam, 13, QFont.Bold)
         self.f_s_sub = font(fam, 12)
+        self.f_clock = font(fam, 60, QFont.DemiBold)
+        self.f_date = font(fam, 17)
+        self.f_temp = font(fam, 28)
+        self.f_i_label = font(fam, 13)
+        self.f_i_title = font(fam, 16, QFont.Bold)
+        self.f_i_sub = font(fam, 14)
 
     @property
     def radius(self) -> float:
@@ -319,6 +342,29 @@ class NowPlayingWidget(BaseWidget):
     def on_failed(self, msg):
         self.error = msg
 
+    def on_idle(self, last_track, cover_bytes):
+        self.last_track = last_track
+        self.idle_cover = None
+        if cover_bytes:
+            img = QImage.fromData(cover_bytes)
+            if not img.isNull():
+                if last_track and "spotify" in last_track.get("app", "").lower():
+                    img = crop_spotify_thumb(img)
+                side = min(img.width(), img.height())
+                img = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
+                img = img.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self.idle_cover = QPixmap.fromImage(img)
+        self.update()
+
+    def on_weather(self, data):
+        self.weather = data
+        self.update()
+
+    @property
+    def idle(self) -> bool:
+        """Ничего не играет — показываем часы, погоду и последний трек."""
+        return not self.state.has_session and not self.error
+
     def _layout_lyrics(self):
         fm = QFontMetricsF(self.f_lyr_b)
         y, out = 0.0, []
@@ -397,7 +443,9 @@ class NowPlayingWidget(BaseWidget):
         p.drawPath(card)
 
         p.setOpacity(self.fade)
-        if self.mode == "player":
+        if self.idle:
+            self._paint_idle(p)
+        elif self.mode == "player":
             self._paint_player(p)
         else:
             self._paint_lyrics(p)
@@ -479,6 +527,62 @@ class NowPlayingWidget(BaseWidget):
         (draw_pause if st.playing else draw_play)(p, BTN["toggle"], col("toggle"))
         draw_next(p, BTN["next"], col("next"))
 
+    def _paint_idle(self, p: QPainter):
+        """Ничего не играет: крупные часы и дата, погода справа, внизу — последний трек."""
+        pal = self.pal
+        p.setFont(self.f_clock)
+        p.setPen(pal.title)
+        p.drawText(QRectF(30, 24, 300, 76), Qt.AlignLeft | Qt.AlignVCenter, time.strftime("%H:%M"))
+        p.setFont(self.f_date)
+        p.setPen(pal.artist)
+        p.drawText(QRectF(33, 96, 300, 24), Qt.AlignLeft | Qt.AlignVCenter, ru_date())
+
+        wd = self.weather
+        if wd:
+            temp = fmt_temp(wd["temp"])
+            tw = QFontMetricsF(self.f_temp).horizontalAdvance(temp)
+            right = COL_X1 - 6
+            p.setFont(self.f_temp)
+            p.setPen(pal.title)
+            p.drawText(QRectF(right - tw - 2, 64, tw + 4, 40), Qt.AlignRight | Qt.AlignVCenter, temp)
+            draw_weather(p, QPointF(right - tw - 30, 82), weather_kind(wd["code"], wd["is_day"]), pal.icon, 1.35, 1.6)
+
+        lt = self.last_track
+        if not lt:
+            p.setFont(self.f_i_sub)
+            p.setPen(pal.time)
+            p.drawText(QRectF(32, 150, 420, 60), Qt.AlignLeft | Qt.AlignVCenter, "Включи музыку в любом плеере")
+            return
+        p.setFont(self.f_i_label)
+        p.setPen(pal.time)
+        p.drawText(QRectF(32, 130, 300, 20), Qt.AlignLeft | Qt.AlignVCenter, "Недавно играло")
+        path = QPainterPath()
+        r = self.radius * 0.55
+        path.addRoundedRect(I_COVER, r, r)
+        p.save()
+        p.setClipPath(path)
+        if self.idle_cover is not None:
+            p.drawPixmap(I_COVER, self.idle_cover, QRectF(self.idle_cover.rect()))
+        else:
+            p.fillRect(I_COVER, pal.placeholder)
+            draw_note(p, I_COVER.center(), pal.placeholder_note, 1.0, 1.6)
+        p.restore()
+        can_play = self.manager.can_play_last()
+        tw = (I_PLAY.x() - 28 if can_play else COL_X1) - I_TEXT_X
+        p.setFont(self.f_i_title)
+        p.setPen(pal.title)
+        p.drawText(QRectF(I_TEXT_X, 158, tw, 24), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetricsF(self.f_i_title).elidedText(lt.get("title", ""), Qt.ElideRight, tw))
+        p.setFont(self.f_i_sub)
+        p.setPen(pal.artist)
+        p.drawText(QRectF(I_TEXT_X, 182, tw, 22), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetricsF(self.f_i_sub).elidedText(lt.get("artist", ""), Qt.ElideRight, tw))
+        if can_play:
+            c = pal.icon_hover if self.hover == "idle_play" else pal.icon
+            if self.press and self.press["target"] == "idle_play":
+                c = QColor(c).darker(125)
+            draw_play(p, I_PLAY, c)
+
     def _paint_lyrics(self, p: QPainter):
         pal = self.pal
         clip = QRectF(16, 12, W - 32, H - 22)
@@ -533,6 +637,24 @@ class NowPlayingWidget(BaseWidget):
         p.fillPath(body, self._card_color())
         p.setPen(QPen(C_BORDER, 1))
         p.drawPath(body)
+
+        if self.idle:  # ничего не играет: значок погоды, время и дата
+            w = S_X1 - S_X0
+            wd = self.weather
+            if wd:
+                draw_weather(p, S_COVER.center(), weather_kind(wd["code"], wd["is_day"]), pal.icon, 0.95, 1.6)
+            else:
+                draw_note(p, S_COVER.center(), pal.icon, 1.1, 1.6)
+            line1 = time.strftime("%H:%M") + (f"  ·  {fmt_temp(wd['temp'])}" if wd else "")
+            p.setFont(self.f_s_title)
+            p.setPen(pal.title)
+            p.drawText(QRectF(S_X0, 7, w, 19), Qt.AlignLeft | Qt.AlignVCenter, line1)
+            p.setFont(self.f_s_sub)
+            p.setPen(pal.artist)
+            p.drawText(QRectF(S_X0, 24, w, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                       QFontMetricsF(self.f_s_sub).elidedText(ru_date(), Qt.ElideRight, w))
+            return
+
         self._paint_cover(p, S_COVER, self.radius * 0.47, 1.0)
 
         st = self.state
@@ -574,6 +696,10 @@ class NowPlayingWidget(BaseWidget):
             return "note"
         if self.editing:
             return "card"  # в редактировании кнопки не нажимаются, виджет просто двигается
+        if self.idle:
+            if self.manager.can_play_last() and abs(pt.x() - I_PLAY.x()) <= 18 and abs(pt.y() - I_PLAY.y()) <= 18:
+                return "idle_play"
+            return "card"
         if self.mode == "player":
             for name, c in BTN.items():
                 if abs(pt.x() - c.x()) <= 16 and abs(pt.y() - c.y()) <= 16:
@@ -602,6 +728,9 @@ class NowPlayingWidget(BaseWidget):
         if t == "strip":
             self._enter_timer.stop()
             self.expand()
+        elif t == "idle_play":
+            if self.hit_at(pos) == t:
+                self.manager.play_last()
         elif t in ("repeat", "prev", "toggle", "next"):
             if self.hit_at(pos) == t:
                 self.manager.command(t)
@@ -612,6 +741,8 @@ class NowPlayingWidget(BaseWidget):
                 sec = frac * self.state.duration
                 self.base_pos, self.base_t = sec, time.monotonic()
                 self.manager.command("seek", sec)
+        elif self.idle and t == "card":
+            pass  # без музыки переключать плеер/текст незачем — изменение было бы невидимым
         else:
             self.toggle_mode()
 

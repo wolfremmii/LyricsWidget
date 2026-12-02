@@ -59,6 +59,14 @@ def main():
 
     # проверочный запуск со снимком ничего не сохраняет и не трогает автозапуск
     mgr = Manager(app, demo=demo, demo_cover=_arg(args, "--cover"), readonly=bool(shot or settings_shot))
+    if demo and "--idle" in args:  # экран «ничего не играет» с выдуманными трек и погодой
+        mgr.worker.idle = True
+        mgr.last_track = {"title": "давай увидимся", "artist": "CUPSIZE", "album": "", "app": "Spotify.exe"}
+        mgr.weather.set_demo({"temp": float(_arg(args, "--temp", "-4")), "code": int(_arg(args, "--wcode", "61")),
+                              "is_day": True})
+        if _arg(args, "--cover"):
+            with open(_arg(args, "--cover"), "rb") as f:
+                mgr.last_track_cover = f.read()
     for w in mgr.cfg["widgets"]:
         if "--compact" in args:
             w["compact"] = True

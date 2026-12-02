@@ -181,6 +181,98 @@ def draw_repeat(p, c, color, one=False):
         p.drawText(QRectF(x - 5, y - 5, 10, 10), Qt.AlignCenter, "1")
 
 
+# ───────────────────────────── значки погоды ─────────────────────────────
+# Линейные значки в стиле иконок карточки: обводка круглым пером, размер ~32×32 вокруг центра.
+
+def _cloud_path(cx, cy, s=1.0) -> QPainterPath:
+    """Облако: плоское дно и три «шапки». (cx, cy) — центр облака."""
+    path = QPainterPath()
+    path.moveTo(cx - 11 * s, cy + 7 * s)
+    path.arcTo(QRectF(cx - 15 * s, cy - 1 * s, 8 * s, 8 * s), 270, -180)   # левая
+    path.arcTo(QRectF(cx - 9 * s, cy - 9 * s, 12 * s, 12 * s), 180, -150)  # средняя
+    path.arcTo(QRectF(cx + 1 * s, cy - 4 * s, 11 * s, 11 * s), 120, -210)  # правая
+    path.closeSubpath()
+    return path
+
+
+def _sun(p, cx, cy, r, color, rays=True, width=1.8):
+    p.setPen(_pen(color, width))
+    p.setBrush(Qt.NoBrush)
+    p.drawEllipse(QPointF(cx, cy), r, r)
+    if rays:
+        import math
+        for i in range(8):
+            a = math.pi / 4 * i
+            p.drawLine(QPointF(cx + math.cos(a) * (r + 3.5), cy + math.sin(a) * (r + 3.5)),
+                       QPointF(cx + math.cos(a) * (r + 6.5), cy + math.sin(a) * (r + 6.5)))
+
+
+def _moon(p, cx, cy, r, color, width=1.8):
+    path = QPainterPath()
+    path.addEllipse(QPointF(cx, cy), r, r)
+    cut = QPainterPath()
+    cut.addEllipse(QPointF(cx + r * 0.75, cy - r * 0.55), r * 0.9, r * 0.9)
+    p.setPen(_pen(color, width))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path.subtracted(cut))
+
+
+def draw_weather(p: QPainter, c: QPointF, kind: str, color: QColor, s: float = 1.0, width: float = 1.8):
+    """Значок погоды kind (см. weather.weather_kind) с центром в c."""
+    p.save()
+    p.translate(c)
+    p.scale(s, s)
+    w = width
+    if kind == "clear_day":
+        _sun(p, 0, 0, 6.5, color, width=w)
+    elif kind == "clear_night":
+        _moon(p, 0, 0, 9, color, width=w)
+    elif kind in ("partly_day", "partly_night"):
+        from PySide6.QtGui import QPainterPathStroker
+        cloud = _cloud_path(3, 4, 0.95)
+        # облако заслоняет часть солнца/луны: рисуем их только вне контура облака (через клип,
+        # а не «стиранием» — иначе продырявим полупрозрачный фон карточки)
+        st = QPainterPathStroker()
+        st.setWidth(w + 3)
+        outline = st.createStroke(cloud).united(cloud)
+        area = QPainterPath()
+        area.addRect(QRectF(-30, -30, 60, 60))
+        p.save()
+        p.setClipPath(area.subtracted(outline), Qt.IntersectClip)
+        if kind == "partly_day":
+            _sun(p, -5, -5, 5, color, width=w)
+        else:
+            _moon(p, -5, -6, 6.5, color, width=w)
+        p.restore()
+        p.setPen(_pen(color, w))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(cloud)
+    else:
+        top = -4 if kind in ("rain", "snow", "thunder") else 0
+        p.setPen(_pen(color, w))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(_cloud_path(0, top, 1.0))
+        if kind == "rain":
+            for x in (-6, 0, 6):
+                p.drawLine(QPointF(x + 1.5, 7), QPointF(x - 1.0, 12.5))
+        elif kind == "snow":
+            for x in (-6, 0, 6):
+                p.setPen(Qt.NoPen)
+                p.setBrush(color)
+                p.drawEllipse(QPointF(x, 10), 1.6, 1.6)
+        elif kind == "thunder":
+            bolt = QPainterPath(QPointF(1.5, 4))
+            for pt in ((-3, 10), (0.5, 10), (-2, 15.5), (4.5, 8), (1, 8), (3, 4)):
+                bolt.lineTo(*pt)
+            p.setPen(_pen(color, 1.4))
+            p.setBrush(color)
+            p.drawPath(bolt)
+        elif kind == "fog":
+            for i, (x0, x1) in enumerate(((-12, 10), (-9, 13), (-12, 6))):
+                p.drawLine(QPointF(x0, 11 + i * 4 - 4), QPointF(x1, 11 + i * 4 - 4))
+    p.restore()
+
+
 def crop_spotify_thumb(img: QImage) -> QImage:
     """Spotify отдаёт в SMTC квадрат 300×300: обложка 234×234 в точке (33, 0),
     под ней чёрная полоса и логотип Spotify. Вырезаем саму обложку."""

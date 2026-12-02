@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import getpass
+import json
+import os
 import threading
 import time
 
@@ -10,10 +12,12 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import lyrics, system
-from .common import APP_NAME, GENERAL_DEFAULTS, load_config, log, save_config
+from .common import (APP_NAME, GENERAL_DEFAULTS, LAST_COVER_PATH, LAST_TRACK_PATH, load_config, log,
+                     save_config)
 from .draw import app_icon
 from .lyrics import Lyrics
 from .media import TrackState
+from .weather import WeatherService
 from .widgets import WIDGET_TYPES
 
 SERVER_NAME = f"{APP_NAME}-{getpass.getuser()}"
@@ -48,6 +52,11 @@ class Manager(QObject):
         self.editing_wid = None
         self.desktop_shown = False     # на переднем плане рабочий стол (Win+D) — см. _watch_desktop
         self.desktop_hwnd = None
+        # последний игравший трек и погода — для экрана «ничего не играет»
+        self.last_track, self.last_track_cover = (None, None) if demo else self._load_last_track()
+        self._pending_play_until = 0.0
+        self.weather = WeatherService(self.general)
+        self.weather.updated.connect(self._on_weather)
         self.last_state = TrackState(stamp=time.monotonic())
         self.last_cover = ((), None)
         self.last_lyrics = ((), Lyrics("none"))
@@ -206,6 +215,8 @@ class Manager(QObject):
         if key == "cache_limit_mb":
             lyrics.set_cache_limit(value)
             lyrics.enforce_cache_limit()
+        elif key.startswith("weather_"):
+            self.weather.refresh()
         self.save_later()
 
     # ───────────── окна ─────────────
@@ -217,6 +228,8 @@ class Manager(QObject):
         self.worker.start()
         if system.IS_WIN:
             self._desk_timer.start()
+        if not self.demo:
+            self.weather.start()
         if not self.readonly:
             system.refresh_autostart()
             threading.Thread(target=lyrics.enforce_cache_limit, daemon=True).start()
@@ -233,6 +246,8 @@ class Manager(QObject):
                 win.on_cover(self.last_cover)
                 win.on_lyrics(self.last_lyrics)
                 win.on_state(self.last_state)
+                win.on_idle(self.last_track, self.last_track_cover)
+                win.on_weather(self.weather.current())
                 self.windows[wid] = win
                 win.show()
         elif wid in self.windows:
@@ -298,11 +313,84 @@ class Manager(QObject):
         self.last_state = st
         for w in self.windows.values():
             w.on_state(st)
+        if st.has_session and st.title:
+            app = str(st.key[0]) if st.key else ""
+            lt = {"title": st.title, "artist": st.artist, "album": st.album, "app": app}
+            if self.last_track is None or any(self.last_track.get(k) != lt[k] for k in ("title", "artist", "app")):
+                self.last_track, self.last_track_cover = lt, None
+                self._save_last_track()
+                self._emit_idle()
+            # «играть последний»: Spotify запустили — как только появился, включаем воспроизведение
+            if self._pending_play_until and time.monotonic() < self._pending_play_until \
+                    and "spotify" in app.lower():
+                self._pending_play_until = 0.0
+                if not st.playing:
+                    self.command("toggle")
 
     def _on_cover(self, payload):
         self.last_cover = payload
         for w in self.windows.values():
             w.on_cover(payload)
+        key, data = payload
+        lt = self.last_track
+        if data and key and lt and (str(key[0]), key[1], key[2]) == (lt["app"], lt["title"], lt["artist"]) \
+                and data != self.last_track_cover:
+            self.last_track_cover = data
+            self._save_last_track(cover=True)
+            self._emit_idle()
+
+    # ───────────── экран «ничего не играет» ─────────────
+    def _load_last_track(self):
+        try:
+            with open(LAST_TRACK_PATH, encoding="utf-8") as f:
+                lt = json.load(f)
+            if not isinstance(lt, dict) or not lt.get("title"):
+                return None, None
+        except Exception:
+            return None, None
+        cover = None
+        try:
+            with open(LAST_COVER_PATH, "rb") as f:
+                cover = f.read() or None
+        except OSError:
+            pass
+        return lt, cover
+
+    def _save_last_track(self, cover: bool = False):
+        if self.readonly:
+            return
+        try:
+            if cover:
+                with open(LAST_COVER_PATH, "wb") as f:
+                    f.write(self.last_track_cover or b"")
+            else:
+                with open(LAST_TRACK_PATH, "w", encoding="utf-8") as f:
+                    json.dump(self.last_track, f, ensure_ascii=False)
+                if os.path.exists(LAST_COVER_PATH):  # обложка была от прошлого трека
+                    os.remove(LAST_COVER_PATH)
+        except Exception as e:
+            log("last track save error:", e)
+
+    def _emit_idle(self):
+        for w in self.windows.values():
+            w.on_idle(self.last_track, self.last_track_cover)
+
+    def _on_weather(self, data):
+        for w in self.windows.values():
+            w.on_weather(data)
+
+    def can_play_last(self) -> bool:
+        return bool(self.last_track) and "spotify" in self.last_track.get("app", "").lower()
+
+    def play_last(self):
+        """Кнопка «играть» на экране «ничего не играет»: запустить Spotify и включить музыку."""
+        if not self.can_play_last():
+            return
+        try:
+            os.startfile("spotify:")
+            self._pending_play_until = time.monotonic() + 30
+        except Exception as e:
+            log("start spotify error:", e)
 
     def _on_lyrics(self, payload):
         self.last_lyrics = payload

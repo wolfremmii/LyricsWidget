@@ -5,14 +5,16 @@ from __future__ import annotations
 import os
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QVBoxLayout,
+                               QWidget)
 
 from . import system
 from .common import APP_NAME, DATA_DIR, VERSION
 from .draw import app_icon
 from .fields import build_form, hint_label as _hint
 from .lyrics import cache_size, clear_cache
+from .weather import fmt_temp, geocode
 from .widgets import WIDGET_TYPES
 
 QSS = """
@@ -222,6 +224,29 @@ class SettingsWindow(QWidget):
         form.addRow("", _hint(f"Если музыка играет в нескольких программах, виджет покажет эту. "
                               f"Сейчас найдено: {found}."))
 
+        form.addRow(QLabel("Погода", objectName="section"))
+        w_on = QCheckBox("Показывать погоду, когда музыка не играет")
+        w_on.setChecked(bool(self.m.general.get("weather_enabled", True)))
+        w_on.toggled.connect(lambda on: self.m.set_general("weather_enabled", on))
+        form.addRow(w_on)
+        city_row = QHBoxLayout()
+        self.city_edit = QLineEdit()
+        self.city_edit.setPlaceholderText("например, Москва")
+        self.city_edit.setText((self.m.general.get("weather_place") or "").split(",")[0])
+        self.city_edit.returnPressed.connect(self._find_city)
+        b_find = QPushButton("Найти")
+        b_find.clicked.connect(self._find_city)
+        city_row.addWidget(self.city_edit, 1)
+        city_row.addWidget(b_find)
+        form.addRow("Город", city_row)
+        self.city_choice = QComboBox()
+        self.city_choice.hide()
+        self.city_choice.activated.connect(self._pick_city)
+        form.addRow("", self.city_choice)
+        self.city_label = _hint("")
+        form.addRow("", self.city_label)
+        self._update_city_label()
+
         form.addRow(QLabel("Тексты песен", objectName="section"))
         cache_row = QHBoxLayout()
         self.cache_label = QLabel()
@@ -278,6 +303,53 @@ class SettingsWindow(QWidget):
     def _remove_shortcuts(self):
         system.remove_shortcuts()
         self._update_shortcut_label()
+
+    # — погода —
+    def _update_city_label(self):
+        g = self.m.general
+        if g.get("weather_lat") is None:
+            self.city_label.setText("Город не выбран — погода не показывается. Данные о погоде: open-meteo.com.")
+            return
+        wd = self.m.weather.current()
+        now = f", сейчас {fmt_temp(wd['temp'])}" if wd else ""
+        self.city_label.setText(f"Выбран: {g.get('weather_place') or '—'}{now}. Погода обновляется раз в 15 минут "
+                                f"(open-meteo.com).")
+
+    def _find_city(self):
+        name = self.city_edit.text().strip()
+        if not name:
+            return
+        self.setCursor(Qt.WaitCursor)
+        try:
+            found = geocode(name)
+        except Exception as e:
+            found = None
+            QMessageBox.warning(self, APP_NAME, f"Не получилось найти город (нет интернета?):\n{e}")
+        finally:
+            self.unsetCursor()
+        if found is None:
+            return
+        if not found:
+            self.city_label.setText(f"«{name}» не найден. Попробуй написать иначе.")
+            return
+        self._city_results = found
+        if len(found) == 1:
+            self.city_choice.hide()
+            self._pick_city(0)
+            return
+        self.city_choice.clear()
+        for r in found:
+            self.city_choice.addItem(r["place"])
+        self.city_choice.show()
+        self._pick_city(0)
+        self.city_label.setText(self.city_label.text() + " Если не тот — выбери в списке выше.")
+
+    def _pick_city(self, i):
+        r = self._city_results[i]
+        # координаты сразу обе, а потом одно изменение — оно и запускает обновление погоды
+        self.m.general["weather_lat"], self.m.general["weather_lon"] = r["lat"], r["lon"]
+        self.m.set_general("weather_place", r["place"])
+        self._update_city_label()
 
     def _update_cache_label(self):
         n, size = cache_size()
