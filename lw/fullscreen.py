@@ -17,6 +17,7 @@ from .draw import (crop_spotify_thumb, draw_next, draw_note, draw_pause, draw_pl
 from .lyrics import Lyrics
 from .media import TrackState
 from .weather import fmt_temp, weather_kind
+from .widgets.now_playing import smooth, spring_step, step_emphasis
 
 WHITE = QColor(255, 255, 255)
 
@@ -43,6 +44,8 @@ class FullscreenView(QWidget):
         self.lyrics = Lyrics("none")
         self.layout_cache = None
         self.scroll = 0.0
+        self.scroll_v = 0.0
+        self.emph: dict = {}
         self.manual_until = 0.0
         self.manual_scroll = 0.0
         self.weather = None
@@ -86,7 +89,9 @@ class FullscreenView(QWidget):
         self.lyrics = payload[1]
         self.layout_cache = None
         self.manual_until = 0.0
-        self.scroll = self._target()
+        self.scroll, self.scroll_v = self._target(), 0.0
+        cur = self.current_line()
+        self.emph = {cur: 1.0} if cur >= 0 else {}
 
     def on_failed(self, msg):
         pass
@@ -114,7 +119,7 @@ class FullscreenView(QWidget):
     def _fonts(self):
         fam = self.cfg.get("font_family") or "Segoe UI"
         h = self.height()
-        lf = max(24, round(h * 0.040))
+        lf = max(26, round(h * 0.044))
         return {"title": font(fam, max(20, round(h * 0.031)), QFont.Bold),
                 "artist": font(fam, max(15, round(h * 0.022))),
                 "time": font(fam, max(12, round(h * 0.016))),
@@ -163,7 +168,7 @@ class FullscreenView(QWidget):
         y, out = 0.0, []
         for _t, text in self.lyrics.lines:
             text = text or "♪"
-            hh = fm.boundingRect(QRectF(0, 0, lx1 - lx0, 100000), Qt.TextWordWrap, text).height()
+            hh = fm.boundingRect(QRectF(0, 0, (lx1 - lx0) / 1.045, 100000), Qt.TextWordWrap, text).height()
             out.append((y, hh, text))
             y += hh + gap
         self.layout_cache = out
@@ -196,11 +201,22 @@ class FullscreenView(QWidget):
         self._last_tick = now
         self.fade = min(1.0, self.fade + dt / 0.35)
         target = self._target()
-        self.scroll += (target - self.scroll) * min(1.0, dt * 7.0)
-        animating = self.fade < 1.0 or abs(target - self.scroll) > 0.3 or self.press
+        adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
+        self.scroll, self.scroll_v = spring_step(self.scroll, self.scroll_v, target, adt, 55.0)
+        if abs(target - self.scroll) < 0.05 and abs(self.scroll_v) < 0.5:
+            self.scroll, self.scroll_v = target, 0.0
+        moving = step_emphasis(self.emph, self.current_line(), adt, 0.38)
+        animating = self.fade < 1.0 or moving or abs(target - self.scroll) > 0.05 or self.press
         if now - self.last_move > 3.0 and self.cursor().shape() != Qt.BlankCursor and not self.press:
             self.setCursor(Qt.BlankCursor)  # мышь не трогают — прячем курсор и кнопку «закрыть»
-        self.timer.setInterval(16 if animating else 100)
+        interval = 16
+        if not animating:  # спим до смены строки (но не дольше 100 мс)
+            interval = 100
+            cur = self.current_line()
+            if self.state.playing and self.lyrics.status == "synced" and cur + 1 < len(self.lyrics.lines):
+                pos = self.cur_pos() + self.cfg.get("lyrics_offset_ms", 0) / 1000.0
+                interval = min(100, max(16, int((self.lyrics.lines[cur + 1][0] - pos) * 1000)))
+        self.timer.setInterval(interval)
         self.update()
 
     # ───────────── рисование ─────────────
@@ -342,14 +358,24 @@ class FullscreenView(QWidget):
                 continue
             if dy > h + 10:
                 break
-            if synced:
-                a = 1.0 if i == cur else (0.55 if self.hover == ("line", i) else 0.32)
-            else:
-                a = 0.8
             cy = dy + hh / 2
             edge = min(1.0, max(0.0, cy / (h * 0.16)), max(0.0, (h - cy) / (h * 0.2)))  # затухание у краёв
+            e = smooth(self.emph.get(i, 0.0)) if synced else 0.0
+            if synced:
+                rest = 0.55 if self.hover == ("line", i) else 0.32
+                a = rest + (1.0 - rest) * e     # яркость плавно растёт к текущей строке
+            else:
+                a = 0.8
+            p.save()
+            if e > 0:  # текущая строка чуть крупнее
+                s = 1 + 0.045 * e
+                p.translate(lx0, cy)
+                p.scale(s, s)
+                p.translate(-lx0, -cy)
             p.setPen(_white(a * edge))
-            p.drawText(QRectF(lx0, dy, lx1 - lx0, hh + 6), Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, text)
+            p.drawText(QRectF(lx0, dy, (lx1 - lx0) / 1.045, hh + 6), Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop,
+                       text)
+            p.restore()
 
     def _paint_idle(self, p: QPainter):
         w, h = self.width(), self.height()

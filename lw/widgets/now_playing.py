@@ -11,9 +11,9 @@ import time
 
 from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, \
-    QPixmap
+    QPixmap, QTextLayout, QTextOption
 
-from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, crop_spotify_thumb, draw_next,
+from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, _mix, crop_spotify_thumb, draw_next,
                     draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
 from ..lyrics import Lyrics
 from ..media import TrackState
@@ -31,7 +31,75 @@ BTN = {"repeat": QPointF(295, CTRL_Y), "prev": QPointF(331, CTRL_Y),
        "toggle": QPointF(367, CTRL_Y), "next": QPointF(403, CTRL_Y)}
 LYR_X, LYR_W = 32.0, 410.0
 LYR_ANCHOR = 104.0
-LYR_GAP = 9.5
+LYR_GAP = 10.5
+LYR_PX = 19            # размер шрифта текста песни (было 17 — пользователь попросил чуть крупнее)
+LYR_GROW = 0.04        # текущая строка чуть увеличивается
+LYR_WRAP = LYR_W / (1 + LYR_GROW)  # переносим с запасом, чтобы увеличенная строка не вылезала
+EMPH_SEC = 0.32        # длительность перехода подсветки между строками
+SPRING_K = 70.0        # «пружина» прокрутки: плавный разгон и торможение без перелёта
+
+
+def spring_step(x: float, v: float, target: float, dt: float, k: float = SPRING_K):
+    """Критически затухающая пружина: плавно подводит x к target. → (x, v)"""
+    c = 2.0 * k ** 0.5
+    steps = max(1, int(dt / 0.008) + 1)
+    h = dt / steps
+    for _ in range(steps):
+        v += (k * (target - x) - c * v) * h
+        x += v * h
+    return x, v
+
+
+BOLD_PEN = 1.0         # «жирность» текущей строки: обводка контура, плавно растёт от 0
+
+
+def text_path(text: str, fnt: QFont, width: float):
+    """Текст с переносами как векторный контур (QPainterPath) и его высота. Контур позволяет
+    плавно «утолщать» строку обводкой — без наложения обычного и жирного шрифтов друг на друга."""
+    lay = QTextLayout(text, fnt)
+    opt = QTextOption()
+    opt.setWrapMode(QTextOption.WordWrap)
+    lay.setTextOption(opt)
+    lay.beginLayout()
+    lines, y = [], 0.0
+    while True:
+        line = lay.createLine()
+        if not line.isValid():
+            break
+        line.setLineWidth(width)
+        line.setPosition(QPointF(0, y))
+        y += line.height()
+        lines.append(line)
+    lay.endLayout()
+    path = QPainterPath()
+    for line in lines:
+        s = text[line.textStart(): line.textStart() + line.textLength()].rstrip()
+        if s:
+            path.addText(QPointF(line.position().x(), line.position().y() + line.ascent()), fnt, s)
+    return path, y
+
+
+def smooth(t: float) -> float:
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def step_emphasis(emph: dict, cur: int, dt: float, sec: float = EMPH_SEC) -> bool:
+    """Плавная подсветка: у текущей строки значение растёт к 1, у прежних падает к 0.
+    Возвращает True, пока что-то меняется."""
+    if cur >= 0 and cur not in emph:
+        emph[cur] = 0.0
+    moving = False
+    for i in list(emph):
+        tgt = 1.0 if i == cur else 0.0
+        v = emph[i]
+        v = min(tgt, v + dt / sec) if v < tgt else max(tgt, v - dt / sec)
+        if v <= 0.0 and i != cur:
+            del emph[i]
+            continue
+        emph[i] = v
+        moving = moving or v != tgt
+    return moving
 
 # компактная полоска
 SW, SH = 300.0, 48.0
@@ -115,6 +183,8 @@ class NowPlayingWidget(BaseWidget):
         self.lyr_layout: list = []
         self.lyr_total = 0.0
         self.scroll = 0.0
+        self.scroll_v = 0.0             # скорость прокрутки (пружина)
+        self.emph: dict = {}            # плавная подсветка строк: индекс → 0..1
         self.manual_scroll_until = 0.0
         self.manual_scroll = 0.0
         self.mode = "lyrics" if cfg.get("start_in_lyrics") else "player"
@@ -146,8 +216,8 @@ class NowPlayingWidget(BaseWidget):
         self.f_title = font(fam, 19, QFont.Bold)
         self.f_artist = font(fam, 15)
         self.f_time = font(fam, 18)
-        self.f_lyr = font(fam, 17)
-        self.f_lyr_b = font(fam, 17, QFont.Bold)
+        self.f_lyr = font(fam, LYR_PX)
+        self.f_lyr_b = font(fam, LYR_PX, QFont.Bold)
         self.f_status = font(fam, 15)
         self.f_s_title = font(fam, 13, QFont.Bold)
         self.f_s_sub = font(fam, 12)
@@ -340,7 +410,8 @@ class NowPlayingWidget(BaseWidget):
         _key, lyr = payload
         self.lyrics = lyr
         self._layout_lyrics()
-        self.scroll = self._lyrics_target()
+        self.scroll, self.scroll_v = self._lyrics_target(), 0.0
+        self.emph = {}
         self.manual_scroll_until = 0.0
 
     def on_failed(self, msg):
@@ -370,12 +441,13 @@ class NowPlayingWidget(BaseWidget):
         return not self.state.has_session and not self.error
 
     def _layout_lyrics(self):
-        fm = QFontMetricsF(self.f_lyr_b)
         y, out = 0.0, []
+        self.lyr_paths = []
         for _t, text in self.lyrics.lines:
             text = text or "♪"
-            h = fm.boundingRect(QRectF(0, 0, LYR_W, 10000), Qt.TextWordWrap, text).height()
+            path, h = text_path(text, self.f_lyr, LYR_WRAP)
             out.append((y, h, text))
+            self.lyr_paths.append(path)
             y += h + LYR_GAP
         self.lyr_layout = out
         self.lyr_total = max(0.0, y - LYR_GAP)
@@ -386,6 +458,15 @@ class NowPlayingWidget(BaseWidget):
         pos = self.cur_pos() + self.cfg.get("lyrics_offset_ms", 0) / 1000.0
         times = [t for t, _ in self.lyrics.lines]
         return bisect.bisect_right(times, pos) - 1
+
+    def _ms_to_next_line(self) -> int:
+        if self.lyrics.status != "synced" or not self.state.playing:
+            return 100
+        cur = self.current_line()
+        if cur + 1 >= len(self.lyrics.lines):
+            return 100
+        pos = self.cur_pos() + self.cfg.get("lyrics_offset_ms", 0) / 1000.0
+        return max(16, int((self.lyrics.lines[cur + 1][0] - pos) * 1000))
 
     def _lyrics_target(self) -> float:
         if not self.lyr_layout:
@@ -411,13 +492,18 @@ class NowPlayingWidget(BaseWidget):
         animating = self.fade < 1.0
         if self.mode == "lyrics" and not self.collapsed:
             target = self._lyrics_target()
-            self.scroll += (target - self.scroll) * min(1.0, dt * 9.0)
-            animating = animating or abs(target - self.scroll) > 0.3
+            adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
+            self.scroll, self.scroll_v = spring_step(self.scroll, self.scroll_v, target, adt)
+            if abs(target - self.scroll) < 0.05 and abs(self.scroll_v) < 0.5:
+                self.scroll, self.scroll_v = target, 0.0
+            moving = step_emphasis(self.emph, self.current_line(), adt)
+            animating = animating or moving or abs(target - self.scroll) > 0.05
         # без анимации перерисовываем реже — меньше нагрузка на процессор
         if animating or self.press:
             interval = 16
         elif self.mode == "lyrics" or self.collapsed:
-            interval = 100
+            # просыпаемся ровно к смене строки, чтобы первый кадр перехода не опоздал
+            interval = min(100, self._ms_to_next_line())
         else:
             interval = 250
         if self.timer.interval() != interval:
@@ -631,21 +717,32 @@ class NowPlayingWidget(BaseWidget):
                 continue
             if dy > clip.bottom() + 4:
                 break
-            if synced:
-                color = pal.lyr_cur if i == cur else (pal.lyr_past if i < cur else pal.lyr_next)
-                fnt = self.f_lyr_b if i == cur else self.f_lyr
-            else:
-                color, fnt = pal.lyr_next, self.f_lyr
             cy = dy + h / 2
             fade = 1.0
             if cy < 74:
                 fade = max(0.0, (cy - 50) / 24)
             elif cy > 172:
                 fade = max(0.0, (H - 8 - cy) / (H - 8 - 172))
+            path = self.lyr_paths[i]
             p.setOpacity(self.fade * fade)
-            p.setFont(fnt)
-            p.setPen(color)
-            p.drawText(QRectF(LYR_X, dy, LYR_W, h + 4), Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, text)
+            if not synced:
+                p.fillPath(path.translated(LYR_X, dy), pal.lyr_next)
+                continue
+            # плавная подсветка: цвет перетекает в акцент, строка «утолщается» и чуть растёт
+            e = smooth(self.emph.get(i, 0.0))
+            base = pal.lyr_past if i < cur else pal.lyr_next
+            color = _mix(base, pal.lyr_cur, e) if e > 0 else base
+            p.save()
+            if e > 0:
+                s = 1 + LYR_GROW * e
+                p.translate(LYR_X, cy)
+                p.scale(s, s)
+                p.translate(-LYR_X, -cy)
+            moved = path.translated(LYR_X, dy)
+            p.fillPath(moved, color)
+            if e > 0:
+                p.strokePath(moved, QPen(color, BOLD_PEN * e, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.restore()
         p.restore()
 
     def _paint_strip(self, p: QPainter):
@@ -778,7 +875,9 @@ class NowPlayingWidget(BaseWidget):
     def toggle_mode(self):
         self.mode = "lyrics" if self.mode == "player" else "player"
         self.fade = 0.0
-        self.scroll = self._lyrics_target()
+        self.scroll, self.scroll_v = self._lyrics_target(), 0.0
+        cur = self.current_line()
+        self.emph = {cur: 1.0} if cur >= 0 else {}  # при открытии текста — без «вспышки»
         self.manual_scroll_until = 0.0
 
     # ───────────── меню ─────────────
