@@ -6,7 +6,7 @@ from __future__ import annotations
 import bisect
 import time
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, \
     QPen, QPixmap
 from PySide6.QtWidgets import QWidget
@@ -55,7 +55,12 @@ class FullscreenView(QWidget):
         self.fade = 0.0
         self.last_move = time.monotonic()
         self._last_tick = time.monotonic()
+        self._last_full = 0.0
+        self.bg_full: QPixmap | None = None   # фон целиком (размытая обложка + затемнение) — готовой картинкой
+        self.cover_card: QPixmap | None = None  # обложка со скруглением и тенью
+        self.line_pm: dict = {}               # строки текста, отрисованные заранее
         self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.PreciseTimer)  # обычный таймер Windows даёт неровные 15/31 мс
         self.timer.timeout.connect(self.tick)
         self.timer.start(16)
 
@@ -88,6 +93,7 @@ class FullscreenView(QWidget):
     def on_lyrics(self, payload):
         self.lyrics = payload[1]
         self.layout_cache = None
+        self.line_pm = {}
         self.manual_until = 0.0
         self.scroll, self.scroll_v = self._target(), 0.0
         cur = self.current_line()
@@ -133,16 +139,19 @@ class FullscreenView(QWidget):
         super().resizeEvent(e)
         self.f = self._fonts()
         self.layout_cache = None
+        self.line_pm = {}
         self._rebuild_images()
 
     def _rebuild_images(self):
-        """Обложка в нужном размере и размытый фон из неё (уменьшение и плавное увеличение)."""
+        """Обложка в нужном размере, размытый фон из неё (уменьшение и плавное увеличение)
+        и готовые картинки фона и обложки — чтобы кадр рисовался быстро."""
         if self.width() <= 0:
             return
         cover, _, _ = self._metrics()
         dpr = self.devicePixelRatioF()
         if self.cover_src is None:
             self.cover, self.bg = None, None
+            self._compose()
             return
         side = int(cover.width() * dpr)
         self.cover = QPixmap.fromImage(self.cover_src.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -157,6 +166,82 @@ class FullscreenView(QWidget):
         pm = QPixmap.fromImage(big)
         pm.setDevicePixelRatio(dpr)
         self.bg = pm
+        self._compose()
+
+    def _compose(self):
+        """Фон с затемнением и обложку с тенью рисуем один раз, в кадре — только копируем."""
+        w, h = self.width(), self.height()
+        dpr = self.devicePixelRatioF()
+        full = QPixmap(int(w * dpr), int(h * dpr))
+        full.setDevicePixelRatio(dpr)
+        p = QPainter(full)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        if self.bg is not None:
+            p.drawPixmap(0, 0, self.bg)
+        else:
+            g = QLinearGradient(0, 0, w, h)
+            g.setColorAt(0, QColor(40, 42, 48))
+            g.setColorAt(1, QColor(18, 18, 20))
+            p.fillRect(QRectF(0, 0, w, h), g)
+        shade = QLinearGradient(0, 0, w, 0)  # справа темнее — чтобы текст читался на любой обложке
+        shade.setColorAt(0, QColor(0, 0, 0, 125))
+        shade.setColorAt(1, QColor(0, 0, 0, 185))
+        p.fillRect(QRectF(0, 0, w, h), shade)
+        p.end()
+        self.bg_full = full
+
+        dark = QPixmap(int(w * dpr), int(h * dpr))  # без обложки (экран «ничего не играет»)
+        dark.setDevicePixelRatio(dpr)
+        p = QPainter(dark)
+        g = QLinearGradient(0, 0, w, h)
+        g.setColorAt(0, QColor(40, 42, 48))
+        g.setColorAt(1, QColor(18, 18, 20))
+        p.fillRect(QRectF(0, 0, w, h), g)
+        p.fillRect(QRectF(0, 0, w, h), shade)
+        p.end()
+        self.bg_dark = dark
+
+        cover, _, _ = self._metrics()
+        m = 40  # поля под тень
+        card = QPixmap(int((cover.width() + 2 * m) * dpr), int((cover.height() + 2 * m) * dpr))
+        card.setDevicePixelRatio(dpr)
+        card.fill(Qt.transparent)
+        p = QPainter(card)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        local = QRectF(m, m, cover.width(), cover.height())
+        for i, a in enumerate((0.10, 0.07, 0.04)):  # мягкая тень
+            sh = QPainterPath()
+            sh.addRoundedRect(local.adjusted(-6 - i * 6, -2 - i * 4, 6 + i * 6, 12 + i * 8), 24 + i * 6, 24 + i * 6)
+            p.fillPath(sh, QColor(0, 0, 0, int(255 * a)))
+        path = QPainterPath()
+        path.addRoundedRect(local, 18, 18)
+        p.setClipPath(path)
+        if self.cover is not None:
+            p.drawPixmap(local, self.cover, QRectF(self.cover.rect()))
+        else:
+            p.fillRect(local, QColor(255, 255, 255, 20))
+            draw_note(p, local.center(), _white(0.4), local.width() / 40, 1.4)
+        p.end()
+        self.cover_card = card
+
+    def _line_pixmap(self, i: int, text: str, hh: float, width: float) -> QPixmap:
+        """Строка текста белым цветом — картинкой, с запасом под увеличение текущей строки."""
+        pm = self.line_pm.get(i)
+        if pm is None:
+            dpr = self.devicePixelRatioF()
+            s = 1.045
+            pm = QPixmap(int(width * s * dpr) + 2, int((hh + 8) * s * dpr) + 2)
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+            p.scale(s, s)
+            p.setFont(self.f["lyr"])
+            p.setPen(WHITE)
+            p.drawText(QRectF(0, 0, width, hh + 8), Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop, text)
+            p.end()
+            self.line_pm[i] = pm
+        return pm
 
     def _layout(self):
         """Строки текста с переносами: [(y, высота, текст)] в колонке текста."""
@@ -202,10 +287,11 @@ class FullscreenView(QWidget):
         self.fade = min(1.0, self.fade + dt / 0.35)
         target = self._target()
         adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
-        self.scroll, self.scroll_v = spring_step(self.scroll, self.scroll_v, target, adt, 55.0)
+        # мягче, чем в виджете: строки крупные и едут дальше
+        self.scroll, self.scroll_v = spring_step(self.scroll, self.scroll_v, target, adt, 38.0)
         if abs(target - self.scroll) < 0.05 and abs(self.scroll_v) < 0.5:
             self.scroll, self.scroll_v = target, 0.0
-        moving = step_emphasis(self.emph, self.current_line(), adt, 0.38)
+        moving = step_emphasis(self.emph, self.current_line(), adt, 0.5)
         animating = self.fade < 1.0 or moving or abs(target - self.scroll) > 0.05 or self.press
         if now - self.last_move > 3.0 and self.cursor().shape() != Qt.BlankCursor and not self.press:
             self.setCursor(Qt.BlankCursor)  # мышь не трогают — прячем курсор и кнопку «закрыть»
@@ -217,25 +303,20 @@ class FullscreenView(QWidget):
                 pos = self.cur_pos() + self.cfg.get("lyrics_offset_ms", 0) / 1000.0
                 interval = min(100, max(16, int((self.lyrics.lines[cur + 1][0] - pos) * 1000)))
         self.timer.setInterval(interval)
-        self.update()
+        if animating and self.fade >= 1.0 and not self.idle and now - self._last_full < 0.25:
+            _, lx0, lx1 = self._metrics()  # во время прокрутки перерисовываем только колонку текста
+            self.update(QRect(int(lx0) - 20, 0, int(lx1 - lx0) + 80, self.height()))
+        else:
+            self._last_full = now
+            self.update()
 
     # ───────────── рисование ─────────────
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
-        w, h = self.width(), self.height()
-        if self.bg is not None and not self.idle:
-            p.drawPixmap(0, 0, self.bg)
-        else:
-            g = QLinearGradient(0, 0, w, h)
-            g.setColorAt(0, QColor(40, 42, 48))
-            g.setColorAt(1, QColor(18, 18, 20))
-            p.fillRect(self.rect(), g)
-        # затемнение, справа сильнее — чтобы текст читался на любой обложке
-        shade = QLinearGradient(0, 0, w, 0)
-        shade.setColorAt(0, QColor(0, 0, 0, 125))
-        shade.setColorAt(1, QColor(0, 0, 0, 185))
-        p.fillRect(self.rect(), shade)
+        if self.bg_full is None or self.bg_full.deviceIndependentSize().toSize() != self.size():
+            self._compose()
+        p.drawPixmap(0, 0, self.bg_dark if self.idle else self.bg_full)  # фон — готовой картинкой
 
         p.setOpacity(self.fade)
         if self.idle:
@@ -275,21 +356,8 @@ class FullscreenView(QWidget):
     def _paint_left(self, p: QPainter):
         st = self.state
         cover, _, _ = self._metrics()
-        path = QPainterPath()
-        path.addRoundedRect(cover, 18, 18)
-        # мягкая тень под обложкой
-        for i, a in enumerate((0.10, 0.07, 0.04)):
-            sh = QPainterPath()
-            sh.addRoundedRect(cover.adjusted(-6 - i * 6, -2 - i * 4, 6 + i * 6, 12 + i * 8), 24 + i * 6, 24 + i * 6)
-            p.fillPath(sh, QColor(0, 0, 0, int(255 * a)))
-        p.save()
-        p.setClipPath(path)
-        if self.cover is not None:
-            p.drawPixmap(cover, self.cover, QRectF(self.cover.rect()))
-        else:
-            p.fillRect(cover, QColor(255, 255, 255, 20))
-            draw_note(p, cover.center(), _white(0.4), cover.width() / 40, 1.4)
-        p.restore()
+        if self.cover_card is not None:  # обложка с тенью — готовой картинкой
+            p.drawPixmap(QPointF(cover.left() - 40, cover.top() - 40), self.cover_card)
 
         tw = cover.width()
         p.setFont(self.f["title"])
@@ -349,9 +417,9 @@ class FullscreenView(QWidget):
             p.setPen(_white(0.45))
             p.drawText(QRectF(lx0, 0, lx1 - lx0, h), Qt.AlignLeft | Qt.AlignVCenter, status or "Текст не найден")
             return
-        cur = self.current_line()
         synced = self.lyrics.status == "synced"
-        p.setFont(self.f["lyr"])
+        width = (lx1 - lx0) / 1.045
+        base_op = p.opacity()
         for i, (y, hh, text) in enumerate(lay):
             dy = y - self.scroll
             if dy + hh < -10:
@@ -366,16 +434,16 @@ class FullscreenView(QWidget):
                 a = rest + (1.0 - rest) * e     # яркость плавно растёт к текущей строке
             else:
                 a = 0.8
-            p.save()
-            if e > 0:  # текущая строка чуть крупнее
-                s = 1 + 0.045 * e
-                p.translate(lx0, cy)
-                p.scale(s, s)
-                p.translate(-lx0, -cy)
-            p.setPen(_white(a * edge))
-            p.drawText(QRectF(lx0, dy, (lx1 - lx0) / 1.045, hh + 6), Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop,
-                       text)
-            p.restore()
+            if a * edge <= 0.003:
+                continue
+            # строка — готовая картинка (нарисована в 1.045 раза крупнее); текущая чуть больше остальных
+            pm = self._line_pixmap(i, text, hh, width)
+            s = (1 + 0.045 * e) / 1.045
+            size = pm.deviceIndependentSize()
+            target = QRectF(lx0, cy - hh * 1.045 * s / 2, size.width() * s, size.height() * s)
+            p.setOpacity(base_op * a * edge)
+            p.drawPixmap(target, pm, QRectF(pm.rect()))
+        p.setOpacity(base_op)
 
     def _paint_idle(self, p: QPainter):
         w, h = self.width(), self.height()
@@ -430,6 +498,7 @@ class FullscreenView(QWidget):
         h = self._hit(e.position())
         self.hover = h
         self.setCursor(Qt.PointingHandCursor if h else Qt.ArrowCursor)
+        self.update()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:

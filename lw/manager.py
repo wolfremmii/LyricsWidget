@@ -336,12 +336,21 @@ class Manager(QObject):
         fs.windowHandle().setScreen(scr)
         fs.setGeometry(scr.geometry())
         self.fullscreen = fs
+        # виджеты в углу на время полного экрана прячем (потом вернём те, что были видны)
+        self.stop_editing()
+        self._hidden_for_fullscreen = [w for w in self.windows.values() if w.isVisible()]
+        for w in self._hidden_for_fullscreen:
+            w.hide()
         fs.showFullScreen()
         fs.activateWindow()
 
     def fullscreen_closed(self, view):
         if self.fullscreen is view:
             self.fullscreen = None
+            for w in getattr(self, "_hidden_for_fullscreen", []):
+                if w in self.windows.values():
+                    w.show()
+            self._hidden_for_fullscreen = []
 
     def _on_state(self, st):
         self.last_state = st

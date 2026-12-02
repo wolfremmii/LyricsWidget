@@ -153,6 +153,18 @@ def draw_play(p, c, color):
     _tri(p, [(x - 5.5, y - 8.5), (x + 8.5, y), (x - 5.5, y + 8.5)], color, 2.6)
 
 
+def draw_expand(p, c, color, d=6.0, arm=3.6, width=1.8):
+    """«Во весь экран»: четыре уголка квадрата."""
+    x, y = c.x(), c.y()
+    p.setPen(_pen(color, width))
+    p.setBrush(Qt.NoBrush)
+    for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        path = QPainterPath(QPointF(x + sx * d, y + sy * (d - arm)))
+        path.lineTo(x + sx * d, y + sy * d)
+        path.lineTo(x + sx * (d - arm), y + sy * d)
+        p.drawPath(path)
+
+
 def draw_repeat(p, c, color, one=False):
     x, y = c.x(), c.y()
     p.setPen(_pen(color, 2.0))

@@ -13,7 +13,8 @@ from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QImage, QPainter, QPainterPath, QPen, \
     QPixmap, QTextLayout, QTextOption
 
-from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, _mix, crop_spotify_thumb, draw_next,
+from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, _mix, crop_spotify_thumb, draw_expand,
+                    draw_next,
                     draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
 from ..lyrics import Lyrics
 from ..media import TrackState
@@ -29,6 +30,7 @@ BAR_Y = 128.0
 CTRL_Y = 186.0
 BTN = {"repeat": QPointF(295, CTRL_Y), "prev": QPointF(331, CTRL_Y),
        "toggle": QPointF(367, CTRL_Y), "next": QPointF(403, CTRL_Y)}
+FULL_BTN = QPointF(458, CTRL_Y)   # маленькая кнопка «во весь экран» справа от кнопок
 LYR_X, LYR_W = 32.0, 410.0
 LYR_ANCHOR = 104.0
 LYR_GAP = 10.5
@@ -616,6 +618,11 @@ class NowPlayingWidget(BaseWidget):
         draw_prev(p, BTN["prev"], col("prev"))
         (draw_pause if st.playing else draw_play)(p, BTN["toggle"], col("toggle"))
         draw_next(p, BTN["next"], col("next"))
+        # «во весь экран» — мелко и приглушённо, ярче при наведении
+        fc = pal.icon_hover if self.hover == "fullscreen" else pal.time
+        if self.press and self.press["target"] == "fullscreen":
+            fc = QColor(fc).darker(125)
+        draw_expand(p, FULL_BTN, fc, 5.5, 3.2, 1.6)
         self._paint_corner_weather(p)
 
     def _paint_corner_weather(self, p: QPainter):
@@ -823,6 +830,8 @@ class NowPlayingWidget(BaseWidget):
             for name, c in BTN.items():
                 if abs(pt.x() - c.x()) <= 16 and abs(pt.y() - c.y()) <= 16:
                     return name
+            if abs(pt.x() - FULL_BTN.x()) <= 13 and abs(pt.y() - FULL_BTN.y()) <= 13:
+                return "fullscreen"
             if COL_X0 - 4 <= pt.x() <= COL_X1 + 4 and abs(pt.y() - BAR_Y) <= 9:
                 return "progress"
         return "card"
@@ -834,6 +843,7 @@ class NowPlayingWidget(BaseWidget):
         h = self.hit_at(e.position())
         if h != self.hover:
             self.hover = h
+            self.setToolTip("Во весь экран (или двойной клик по обложке)" if h == "fullscreen" else "")
         if self.editing:
             self.setCursor(Qt.PointingHandCursor if h == "note" else Qt.SizeAllCursor)
         else:
@@ -850,6 +860,9 @@ class NowPlayingWidget(BaseWidget):
         elif t == "idle_play":
             if self.hit_at(pos) == t:
                 self.manager.play_last()
+        elif t == "fullscreen":
+            if self.hit_at(pos) == t:
+                self.manager.open_fullscreen(self.cfg["id"])
         elif t in ("repeat", "prev", "toggle", "next"):
             if self.hit_at(pos) == t:
                 self.manager.command(t)
