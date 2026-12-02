@@ -41,6 +41,8 @@ def main():
     demo = "--demo" in args
     shot = _arg(args, "--screenshot")
     settings_shot = _arg(args, "--settings-shot")
+    # проверочный запуск со снимком: ничего не сохраняет и не уступает уже запущенному виджету
+    test_run = any(_arg(args, f) for f in ("--screenshot", "--settings-shot", "--fullscreen-shot", "--panel-shot"))
 
     from .manager import Manager, notify_running_instance
     if not demo:
@@ -48,7 +50,7 @@ def main():
             QMessageBox.warning(None, APP_NAME, "Этот виджет работает только в Windows.\n"
                                                 "Для предпросмотра запусти с флагом --demo.")
             return
-        if not (shot or settings_shot) and notify_running_instance():
+        if not test_run and notify_running_instance():
             return  # уже запущен — он сам откроет настройки
         try:
             import winrt.windows.media.control  # noqa: F401
@@ -58,7 +60,7 @@ def main():
             return
 
     # проверочный запуск со снимком ничего не сохраняет и не трогает автозапуск
-    mgr = Manager(app, demo=demo, demo_cover=_arg(args, "--cover"), readonly=bool(shot or settings_shot))
+    mgr = Manager(app, demo=demo, demo_cover=_arg(args, "--cover"), readonly=test_run)
     if demo and ("--idle" in args or "--weather" in args):  # выдуманная погода
         mgr.weather.set_demo({"temp": float(_arg(args, "--temp", "-4")), "code": int(_arg(args, "--wcode", "61")),
                               "is_day": True})
@@ -84,6 +86,11 @@ def main():
         k, _, v = kv[6:].partition("=")
         for w in mgr.cfg["widgets"]:
             mgr.set_value(w["id"], k, None if v == "None" else (float(v) if v.replace(".", "").isdigit() else v))
+    fs_shot = _arg(args, "--fullscreen-shot")
+    if fs_shot:
+        QTimer.singleShot(300, mgr.open_fullscreen)
+        QTimer.singleShot(int(_arg(args, "--delay", "2500")),
+                          lambda: (mgr.fullscreen.grab().save(fs_shot), mgr.fullscreen.close(), app.quit()))
     panel_shot = _arg(args, "--panel-shot")
     if ("--edit" in args or panel_shot) and first is not None:
         mgr.edit_widget(first.cfg["id"])

@@ -804,4 +804,15 @@ class NowPlayingWidget(BaseWidget):
         sync.addAction("Текст позже на 0.25 с", lambda: self.set_value("lyrics_offset_ms", off - 250))
         sync.addAction("Сбросить", lambda: self.set_value("lyrics_offset_ms", 0))
         m.addAction("Перезагрузить текст", lambda: self.manager.reload_lyrics(self.state))
+        m.addAction("⛶  Во весь экран", lambda: self.manager.open_fullscreen(self.cfg["id"]))
         self.add_common_menu(m)
+
+    def mouseDoubleClickEvent(self, e):
+        """Двойной клик по обложке — во весь экран. (Одиночный клик перед этим уже переключил
+        плеер/текст — возвращаем как было.)"""
+        if e.button() != Qt.LeftButton or self.collapsed or self.editing:
+            return
+        pt = self._to_base(e.position())
+        if COVER.contains(pt) and not self.idle:
+            self.toggle_mode()
+            self.manager.open_fullscreen(self.cfg["id"])

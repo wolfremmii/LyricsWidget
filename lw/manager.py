@@ -55,6 +55,7 @@ class Manager(QObject):
         # последний игравший трек и погода — для экрана «ничего не играет»
         self.last_track, self.last_track_cover = (None, None) if demo else self._load_last_track()
         self._pending_play_until = 0.0
+        self.fullscreen = None
         self.weather = WeatherService(self.general)
         self.weather.updated.connect(self._on_weather)
         self.last_state = TrackState(stamp=time.monotonic())
@@ -309,9 +310,42 @@ class Manager(QObject):
                 w._sync_z_order()  # обратно вниз, под окна
 
     # ───────────── трек ─────────────
+    def _views(self):
+        """Все, кто показывает трек: окна виджетов и полноэкранный режим."""
+        views = list(self.windows.values())
+        if self.fullscreen is not None:
+            views.append(self.fullscreen)
+        return views
+
+    def open_fullscreen(self, wid: str | None = None):
+        from .fullscreen import FullscreenView
+        if self.fullscreen is not None:
+            self.fullscreen.raise_()
+            self.fullscreen.activateWindow()
+            return
+        w = self.widget_cfg(wid) if wid else next(iter(self.cfg["widgets"]), None)
+        src = self.windows.get(w["id"]) if w else None
+        fs = FullscreenView(self, w or {})
+        fs.on_cover(self.last_cover)
+        fs.on_lyrics(self.last_lyrics)
+        fs.on_state(self.last_state)
+        fs.on_idle(self.last_track, self.last_track_cover)
+        fs.on_weather(self.weather.current())
+        scr = (src.screen() if src is not None else None) or self.app.primaryScreen()
+        fs.winId()
+        fs.windowHandle().setScreen(scr)
+        fs.setGeometry(scr.geometry())
+        self.fullscreen = fs
+        fs.showFullScreen()
+        fs.activateWindow()
+
+    def fullscreen_closed(self, view):
+        if self.fullscreen is view:
+            self.fullscreen = None
+
     def _on_state(self, st):
         self.last_state = st
-        for w in self.windows.values():
+        for w in self._views():
             w.on_state(st)
         if st.has_session and st.title:
             app = str(st.key[0]) if st.key else ""
@@ -329,7 +363,7 @@ class Manager(QObject):
 
     def _on_cover(self, payload):
         self.last_cover = payload
-        for w in self.windows.values():
+        for w in self._views():
             w.on_cover(payload)
         key, data = payload
         lt = self.last_track
@@ -372,11 +406,11 @@ class Manager(QObject):
             log("last track save error:", e)
 
     def _emit_idle(self):
-        for w in self.windows.values():
+        for w in self._views():
             w.on_idle(self.last_track, self.last_track_cover)
 
     def _on_weather(self, data):
-        for w in self.windows.values():
+        for w in self._views():
             w.on_weather(data)
 
     def can_play_last(self) -> bool:
@@ -394,11 +428,11 @@ class Manager(QObject):
 
     def _on_lyrics(self, payload):
         self.last_lyrics = payload
-        for w in self.windows.values():
+        for w in self._views():
             w.on_lyrics(payload)
 
     def _on_failed(self, msg):
-        for w in self.windows.values():
+        for w in self._views():
             w.on_failed(msg)
 
     def command(self, name, *args):
@@ -428,6 +462,7 @@ class Manager(QObject):
             sub = m.addMenu("✎  Редактировать")
             for w in widgets:
                 sub.addAction(w.get("name") or w["id"], lambda _=False, i=w["id"]: self.edit_widget(i))
+        m.addAction("⛶  Во весь экран", self.open_fullscreen)
         hidden = not any(w.isVisible() for w in self.windows.values())
         m.addAction("Показать виджеты" if hidden else "Спрятать виджеты", self.toggle_all)
         m.addSeparator()
