@@ -76,7 +76,9 @@ class MediaWorker(QObject):
     def reload_lyrics(self, st: TrackState):
         if not st.title:
             return
-        drop_cache(st.artist, st.title)
+        from .lyrics import has_custom, is_pinned
+        if not (has_custom(st.artist, st.title) or is_pinned(st.artist, st.title)):
+            drop_cache(st.artist, st.title)  # выбранный вручную текст «перезагрузка» не сбрасывает
         self.lyrics_changed.emit((st.key, Lyrics("loading")))
 
         def job():
@@ -232,7 +234,7 @@ class MediaWorker(QObject):
                 pass
         if duration > 0:
             pos = min(max(pos, 0.0), duration)
-        self._last_duration = duration
+        prev_duration, self._last_duration = self._last_duration, duration
 
         repeat, repeat_enabled, seek_enabled = None, False, False
         try:
@@ -249,6 +251,9 @@ class MediaWorker(QObject):
         key = (self._session_id, title, artist)
         if key != self._track_key:
             self._track_key = key
+            # Spotify сообщает новое название чуть раньше новой длительности: запомним длительность
+            # прошлого трека, чтобы искать текст уже с правильной (см. _lyrics_job)
+            self._stale_duration = prev_duration
             self.lyrics_changed.emit((key, Lyrics("loading" if title else "none")))
             asyncio.ensure_future(self._cover_job(key, s))
             if title:
@@ -315,6 +320,14 @@ class MediaWorker(QObject):
 
     async def _lyrics_job(self, key, artist, title, album):
         await asyncio.sleep(0.7)  # дать длительности трека устояться
+        # ждём (до 3 с), пока длительность сменится с длительности прошлого трека
+        stale = getattr(self, "_stale_duration", 0.0)
+        waited = 0.0
+        while stale > 0 and abs(self._last_duration - stale) < 0.5 and waited < 3.0:
+            await asyncio.sleep(0.2)
+            waited += 0.2
+            if self._track_key != key:
+                return
         if self._track_key != key:
             return
         lyr = await self.loop.run_in_executor(None, load_lyrics, artist, title, album, self._last_duration)

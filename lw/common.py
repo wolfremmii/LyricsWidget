@@ -7,7 +7,7 @@ import sys
 import time
 
 APP_NAME = "LyricsWidget"
-VERSION = "2.1"
+VERSION = "2.2"
 FROZEN = bool(getattr(sys, "frozen", False))  # запущено как собранный LyricsWidget.exe (PyInstaller)
 # папка программы и то, что запускать (для автозапуска и ярлыков)
 ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

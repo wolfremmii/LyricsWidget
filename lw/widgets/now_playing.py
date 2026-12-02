@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication
 from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, _mix, crop_spotify_thumb, draw_expand,
                     draw_headphones, draw_next,
                     draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
+from .. import lyrics as lyrics_mod
 from ..lyrics import Lyrics
 from ..media import TrackState
 from ..weather import fmt_temp, weather_kind
@@ -996,7 +997,16 @@ class NowPlayingWidget(BaseWidget):
         sync.addAction("Текст раньше на 0.25 с", lambda: self.set_value("lyrics_offset_ms", off + 250))
         sync.addAction("Текст позже на 0.25 с", lambda: self.set_value("lyrics_offset_ms", off - 250))
         sync.addAction("Сбросить", lambda: self.set_value("lyrics_offset_ms", 0))
-        m.addAction("Перезагрузить текст", lambda: self.manager.reload_lyrics(self.state))
+        lyr = m.addMenu("Текст песни")
+        has_track = self.state.has_session and bool(self.state.title)
+        for text, fn in (("Другой вариант текста…", self.manager.open_lyrics_dialog),
+                         ("Редактировать вручную…", lambda: self.manager.edit_lyrics(self.state, self.lyrics)),
+                         ("Вернуть автоматический", lambda: self.manager.reset_lyrics(self.state)),
+                         ("Перезагрузить", lambda: self.manager.reload_lyrics(self.state))):
+            a = lyr.addAction(text, fn)
+            a.setEnabled(has_track)
+        lyr.actions()[2].setEnabled(has_track and (lyrics_mod.has_custom(self.state.artist, self.state.title)
+                                                   or lyrics_mod.is_pinned(self.state.artist, self.state.title)))
         m.addAction("⛶  Во весь экран", lambda: self.manager.open_fullscreen(self.cfg["id"]))
         self.add_common_menu(m)
 

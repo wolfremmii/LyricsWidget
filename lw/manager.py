@@ -455,6 +455,71 @@ class Manager(QObject):
     def command(self, name, *args):
         self.worker.command(name, *args)
 
+    # ───────────── выбор и правка текста песни ─────────────
+    def open_lyrics_dialog(self):
+        st = self.last_state
+        if not st.has_session or not st.title:
+            return
+        from .lyrics_dialog import LyricsDialog
+        if getattr(self, "_lyrics_dialog", None) is not None:
+            self._lyrics_dialog.close()
+        self._lyrics_dialog = LyricsDialog(self, st, self.last_lyrics[1])
+        self._lyrics_dialog.show()
+        self._lyrics_dialog.raise_()
+        self._lyrics_dialog.activateWindow()
+
+    def _show_lyrics_for(self, st):
+        """Перечитать текст текущего трека (свой .lrc / выбранный вариант) и показать."""
+        if st.key != self.last_state.key:
+            return
+        lyr = lyrics.load_lyrics(st.artist, st.title, st.album, st.duration)
+        self._on_lyrics((st.key, lyr))
+
+    def choose_lyrics_variant(self, st, variant: dict):
+        try:
+            os.remove(lyrics.custom_path(st.artist, st.title))  # выбор варианта заменяет свой текст
+        except OSError:
+            pass
+        lyrics.pin_variant(st.artist, st.title, variant)
+        self._show_lyrics_for(st)
+
+    def edit_lyrics(self, st, current):
+        """Свой текст в Блокноте: создаём .lrc из того, что показано сейчас, и следим за сохранением."""
+        path = lyrics.custom_path(st.artist, st.title)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8-sig") as f:  # BOM — чтобы Блокнот точно понял UTF-8
+                f.write(lyrics.to_lrc(current, st.artist, st.title))
+        self._watch_lrc(path, st)
+        try:
+            import subprocess
+            subprocess.Popen(["notepad.exe", path])
+        except Exception as e:
+            log("notepad error:", e)
+            os.startfile(os.path.dirname(path))
+
+    def _watch_lrc(self, path, st):
+        from PySide6.QtCore import QFileSystemWatcher
+        if getattr(self, "_lrc_watcher", None) is None:
+            self._lrc_watcher = QFileSystemWatcher(self)
+            self._lrc_watcher.fileChanged.connect(self._on_lrc_changed)
+            self._lrc_reload = QTimer(self, singleShot=True, interval=300)  # Блокнот пишет файл в несколько шагов
+            self._lrc_reload.timeout.connect(lambda: self._show_lyrics_for(self._lrc_state))
+        self._lrc_state = st
+        for old in self._lrc_watcher.files():
+            self._lrc_watcher.removePath(old)
+        self._lrc_watcher.addPath(path)
+
+    def _on_lrc_changed(self, path):
+        if os.path.exists(path) and path not in self._lrc_watcher.files():
+            self._lrc_watcher.addPath(path)  # некоторые редакторы сохраняют через замену файла
+        self._lrc_reload.start()
+
+    def reset_lyrics(self, st):
+        lyrics.reset_choice(st.artist, st.title)
+        self._on_lyrics((st.key, Lyrics("loading")))
+        self.worker.reload_lyrics(st)
+
     def reload_lyrics(self, st):
         self.worker.reload_lyrics(st)
 

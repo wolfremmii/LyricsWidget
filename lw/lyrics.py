@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -84,17 +85,41 @@ def _variants(artist: str, title: str) -> list:
     return out
 
 
-def _pick(results, duration: float):
+def _base_title(t: str) -> str:
+    """Название без «(feat. …)», «[Explicit]», « - Remastered» и знаков: girls (feat. X) → girls."""
+    t = clean_title(t or "")
+    t = re.sub(r"\s*[(\[][^)\]]*[)\]]", "", t)
+    t = t.split(" - ")[0]
+    t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))  # Qué → Que
+    return " ".join(re.sub(r"[^\w]+", " ", t.casefold()).split())
+
+
+def _same_song(r: dict, artist: str, title: str) -> bool:
+    """Тот ли это трек: название совпадает (без пометок в скобках), исполнитель пересекается.
+    Нужно, чтобы для «girls» не взять «giving girls cocaine» того же исполнителя."""
+    if _base_title(r.get("trackName", "")) != _base_title(title):
+        return False
+    def norm(s):
+        s = "".join(c for c in unicodedata.normalize("NFKD", s or "") if not unicodedata.combining(c))
+        return " ".join(re.sub(r"[^\w]+", " ", s.casefold()).split())
+
+    a1, a2 = norm(first_artist(artist)), norm(r.get("artistName"))
+    return not a1 or not a2 or a1 in a2 or a2 in a1
+
+
+def _pick(results, duration: float, artist: str = "", title: str = ""):
+    """Лучший вариант: только тот же трек (по названию и исполнителю); длительность — подсказка,
+    а не фильтр (сразу после смены трека плеер может ещё сообщать длительность предыдущего)."""
     best, best_score = None, None
     for r in results or []:
         has_sync, has_plain = bool(r.get("syncedLyrics")), bool(r.get("plainLyrics"))
         if not (has_sync or has_plain or r.get("instrumental")):
             continue
+        if title and not _same_song(r, artist, title):
+            continue
         rd = r.get("duration") or 0
         diff = abs(rd - duration) if (duration > 0 and rd) else 0
-        if diff > 8:
-            continue
-        score = (0 if has_sync else 1 if has_plain else 2, round(diff))
+        score = (diff > 8, 0 if has_sync else 1 if has_plain else 2, round(diff))
         if best_score is None or score < best_score:
             best, best_score = r, score
     return best
@@ -107,30 +132,34 @@ def fetch_lrclib(artist: str, title: str, album: str, duration: float):
     def good(d):
         return d and (d.get("syncedLyrics") or d.get("plainLyrics") or d.get("instrumental"))
 
-    for a, t in variants[:2]:
-        if not a:
-            continue
-        for with_album in ((True, False) if album else (False,)):
-            p = {"artist_name": a, "track_name": t}
-            if 1 <= duration <= 3600:
-                p["duration"] = int(round(duration))
-            if with_album:
-                p["album_name"] = album
-            d = _http_json("get", p)
-            if good(d):
-                if d.get("syncedLyrics"):
-                    return d
-                fallback = fallback or d
+    # точный запрос: сначала с длительностью (различает версии трека), потом без неё —
+    # на случай, если длительность неточная
+    with_dur = 1 <= duration <= 3600
+    for use_dur in ((True, False) if with_dur else (False,)):
+        for a, t in variants[:2]:
+            if not a:
+                continue
+            for with_album in ((True, False) if album else (False,)):
+                p = {"artist_name": a, "track_name": t}
+                if use_dur:
+                    p["duration"] = int(round(duration))
+                if with_album:
+                    p["album_name"] = album
+                d = _http_json("get", p)
+                if good(d) and _same_song(d, artist, title):
+                    if d.get("syncedLyrics"):
+                        return d
+                    fallback = fallback or d
     for a, t in variants:
         params = {"track_name": t}
         if a:
             params["artist_name"] = a
-        r = _pick(_http_json("search", params), duration)
+        r = _pick(_http_json("search", params), duration, artist, title)
         if r and r.get("syncedLyrics"):
             return r
         fallback = fallback or r
     q = f"{first_artist(artist)} {clean_title(title)}".strip()
-    r = _pick(_http_json("search", {"q": q}), duration)
+    r = _pick(_http_json("search", {"q": q}), duration, artist, title)
     if r and r.get("syncedLyrics"):
         return r
     return fallback or r
@@ -228,13 +257,126 @@ def enforce_cache_limit() -> int:
         return removed
 
 
+# ───────────── свой текст и выбранный вариант ─────────────
+# Свой текст — обычный .lrc в %APPDATA%\LyricsWidget\lyrics («Исполнитель - Название.lrc»): его
+# можно править в Блокноте, он важнее всего остального. Выбранный вручную вариант с LRCLIB
+# хранится в кеше с пометкой "pinned" — его не перезапрашиваем и не вытесняем «автоматом».
+
+CUSTOM_DIR = os.path.join(os.path.dirname(CACHE_DIR), "lyrics")
+
+
+def _safe_name(s: str) -> str:
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", s).strip().rstrip(".")[:80] or "_"
+
+
+def custom_path(artist: str, title: str) -> str:
+    return os.path.join(CUSTOM_DIR, f"{_safe_name(artist)} - {_safe_name(title)}.lrc")
+
+
+def lyrics_from_text(text: str) -> Lyrics:
+    synced = parse_lrc(text)
+    if synced:
+        return Lyrics("synced", synced)
+    plain = [s.strip() for s in text.splitlines() if not re.match(r"^\s*\[[a-z]+:.*\]\s*$", s, re.I)]
+    while plain and not plain[0]:
+        plain.pop(0)
+    return Lyrics("plain", [(None, s) for s in plain]) if any(plain) else Lyrics("none")
+
+
+def fmt_lrc_time(t: float) -> str:
+    m, s = divmod(max(0.0, t), 60)
+    return f"[{int(m):02d}:{s:05.2f}]"
+
+
+def to_lrc(lyr: Lyrics, artist: str, title: str) -> str:
+    head = f"[ar: {artist}]\n[ti: {title}]\n"
+    if lyr.status == "synced":
+        return head + "\n".join(f"{fmt_lrc_time(t)}{(' ' + s) if s else ''}" for t, s in lyr.lines) + "\n"
+    if lyr.status == "plain":
+        return head + "\n".join(s for _t, s in lyr.lines) + "\n"
+    return head + "[00:00.00] \n"
+
+
+def has_custom(artist: str, title: str) -> bool:
+    return os.path.exists(custom_path(artist, title))
+
+
+def is_pinned(artist: str, title: str) -> bool:
+    try:
+        with open(cache_path(artist, title), encoding="utf-8") as f:
+            return bool(json.load(f).get("pinned"))
+    except Exception:
+        return False
+
+
+def search_variants(artist: str, title: str, duration: float) -> list:
+    """Все варианты текста из LRCLIB для трека, без повторов одинакового текста.
+    [{id, track, artist, album, duration, synced, plain, instrumental, lines, first_t, preview}]"""
+    seen, out = set(), []
+    queries = [{"track_name": title, "artist_name": artist}]
+    if clean_title(title) != title or first_artist(artist) != artist:
+        queries.append({"track_name": clean_title(title), "artist_name": first_artist(artist)})
+    queries.append({"q": f"{first_artist(artist)} {clean_title(title)}"})
+    for q in queries:
+        for r in _http_json("search", q) or []:
+            text = (r.get("syncedLyrics") or r.get("plainLyrics") or "").strip()
+            if not text and not r.get("instrumental"):
+                continue
+            sig = re.sub(r"\s+", " ", text.casefold())[:4000] or "instrumental"
+            if sig in seen:
+                continue
+            seen.add(sig)
+            lyr = _to_lyrics(r)
+            words = [s for _t, s in lyr.lines if s]
+            out.append({
+                "id": r.get("id"), "track": r.get("trackName") or "", "artist": r.get("artistName") or "",
+                "album": r.get("albumName") or "", "duration": float(r.get("duration") or 0),
+                "synced": r.get("syncedLyrics"), "plain": r.get("plainLyrics"),
+                "instrumental": bool(r.get("instrumental")), "status": lyr.status, "lines": len(lyr.lines),
+                "first_t": lyr.lines[0][0] if lyr.status == "synced" and lyr.lines else None,
+                "preview": words[:2],
+            })
+    # сначала синхронизированные, затем ближе по длительности
+    out.sort(key=lambda v: (v["status"] != "synced", abs(v["duration"] - duration) if duration > 0 else 0))
+    return out
+
+
+def pin_variant(artist: str, title: str, v: dict):
+    d = {"syncedLyrics": v.get("synced"), "plainLyrics": None if v.get("synced") else v.get("plain"),
+         "instrumental": v.get("instrumental"), "duration": v.get("duration")}
+    with open(cache_path(artist, title), "w", encoding="utf-8") as f:
+        json.dump({"t": time.time(), "artist": artist, "title": title, "data": d, "pinned": True,
+                   "lrclib_id": v.get("id")}, f, ensure_ascii=False)
+
+
+def reset_choice(artist: str, title: str):
+    """Вернуть автоматический выбор: убрать свой .lrc и закреплённый вариант."""
+    for p in (custom_path(artist, title), cache_path(artist, title)):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
 def load_lyrics(artist: str, title: str, album: str, duration: float) -> Lyrics:
+    # свой текст (.lrc) — важнее всего
+    try:
+        with open(custom_path(artist, title), encoding="utf-8-sig") as f:
+            return lyrics_from_text(f.read())
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        log("custom lyrics read error:", e)
     path = cache_path(artist, title)
     try:
         with open(path, encoding="utf-8") as f:
             cached = json.load(f)
-        # «не найдено» перепроверяем раз в сутки
-        if cached.get("data") or time.time() - cached.get("t", 0) < 86400:
+        data = cached.get("data") or {}
+        cd = float(data.get("duration") or 0)
+        # старый кеш мог запомнить текст другой песни (длительность сильно не та) — перезапросим
+        wrong = not cached.get("pinned") and duration > 0 and cd > 0 and abs(cd - duration) > 15
+        # выбранный вручную вариант — всегда; «не найдено» перепроверяем раз в сутки
+        if not wrong and (cached.get("pinned") or cached.get("data") or time.time() - cached.get("t", 0) < 86400):
             try:
                 os.utime(path, None)  # отметка «недавно слушали» — для лимита кеша
             except OSError:
