@@ -107,6 +107,11 @@ def nav_icon(kind: str) -> QIcon:
         p.setPen(pen)
         for y, x1 in ((11, 31), (20, 27), (29, 22)):
             p.drawLine(QPointF(9, y), QPointF(x1, y))
+    elif kind == "battery":
+        p.setPen(QPen(QColor(255, 255, 255, 60), 3.2))
+        p.drawEllipse(QRectF(8, 8, 24, 24))
+        p.setPen(QPen(QColor(48, 209, 88), 3.2, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(QRectF(8, 8, 24, 24), 90 * 16, -250 * 16)
     elif kind == "widget":
         p.setPen(QPen(c, 2.4))
         p.setBrush(Qt.NoBrush)
@@ -202,10 +207,10 @@ class SettingsWindow(QWidget):
             it.setData(Qt.UserRole, key)
             self.nav.addItem(it)
         self._head_item("Виджеты", add_button=True)
-        wicon = nav_icon("widget")
+        icons = {"now_playing": nav_icon("widget"), "battery": nav_icon("battery")}
         for w in self.m.cfg["widgets"]:
             if w.get("type") in WIDGET_TYPES:
-                it = QListWidgetItem(wicon, self._widget_label(w))
+                it = QListWidgetItem(icons.get(w["type"], icons["now_playing"]), self._widget_label(w))
                 it.setData(Qt.UserRole, w["id"])
                 self.nav.addItem(it)
         self.nav.blockSignals(False)
@@ -544,7 +549,16 @@ class SettingsWindow(QWidget):
 
     # ───────────── добавить / удалить ─────────────
     def _add(self):
-        wid = self.m.add_widget("now_playing")
+        """«+» — выбрать, какой виджет добавить."""
+        from PySide6.QtGui import QCursor
+        from PySide6.QtWidgets import QMenu
+        menu = QMenu(self)
+        for type_name, cls in WIDGET_TYPES.items():
+            menu.addAction(cls.TITLE, lambda t=type_name: self._add_type(t))
+        menu.exec(QCursor.pos())
+
+    def _add_type(self, type_name: str):
+        wid = self.m.add_widget(type_name)
         self._fill_nav(wid)
 
     def _delete(self, wid):

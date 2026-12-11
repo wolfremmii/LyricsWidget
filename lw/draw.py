@@ -172,6 +172,92 @@ def draw_headphones(p, c, color, s=1.0, width=1.7):
     p.restore()
 
 
+# ───────────────────────────── иконки устройств (виджет «Заряд») ─────────────────────────────
+# Залитые белые силуэты ~28×28 вокруг центра, как в виджете заряда iOS.
+
+def draw_device(p: QPainter, c: QPointF, kind: str, color: QColor, bg: QColor, s: float = 1.0):
+    p.save()
+    p.translate(c)
+    p.scale(s, s)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    if kind == "laptop":
+        screen = QPainterPath()
+        screen.addRoundedRect(QRectF(-11, -10, 22, 15), 2.2, 2.2)
+        inner = QPainterPath()
+        inner.addRoundedRect(QRectF(-9, -8, 18, 11), 1, 1)
+        p.drawPath(screen.subtracted(inner))
+        base = QPainterPath()
+        base.addRoundedRect(QRectF(-14.5, 6.5, 29, 3.4), 1.6, 1.6)
+        p.drawPath(base)
+    elif kind in ("airpod_l", "airpod_r"):
+        if kind == "airpod_r":
+            p.scale(-1, 1)
+        p.drawEllipse(QPointF(-2.5, -6.5), 6.8, 6.2)                  # головка
+        p.drawRoundedRect(QRectF(0.6, -5, 4.6, 18), 2.3, 2.3)          # ножка
+        p.setBrush(bg)
+        p.drawEllipse(QPointF(-5.2, -6.6), 2.2, 2.2)                  # сеточка динамика
+    elif kind == "case":
+        body = QPainterPath()
+        body.addRoundedRect(QRectF(-13, -9.5, 26, 19), 6, 6)
+        p.drawPath(body)
+        p.setPen(QPen(bg, 1.1))
+        p.drawLine(QPointF(-12.5, -3.2), QPointF(12.5, -3.2))          # крышка
+        p.setPen(Qt.NoPen)
+        p.setBrush(bg)
+        p.drawEllipse(QPointF(0, 1.8), 1.4, 1.4)                      # индикатор
+    elif kind == "mouse":
+        body = QPainterPath()
+        body.addRoundedRect(QRectF(-7.5, -12, 15, 24), 7.5, 7.5)
+        p.drawPath(body)
+        p.setPen(QPen(bg, 1.3))
+        p.drawLine(QPointF(0, -12), QPointF(0, -4))
+        p.drawLine(QPointF(-7.5, -4), QPointF(7.5, -4))
+    elif kind == "keyboard":
+        body = QPainterPath()
+        body.addRoundedRect(QRectF(-14, -8, 28, 16), 3, 3)
+        p.drawPath(body)
+        p.setBrush(bg)
+        for row, y in enumerate((-4.5, -0.5)):
+            for i in range(6):
+                p.drawRect(QRectF(-11 + i * 4 + row * 1.5, y, 2.4, 2.4))
+        p.drawRoundedRect(QRectF(-7, 3.5, 14, 2.2), 1, 1)
+    elif kind == "headphones":
+        p.restore()
+        draw_headphones(p, c, color, 1.55 * s, 2.2)
+        return
+    else:  # что-то по Bluetooth
+        pen = _pen(color, 2.2)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        path = QPainterPath(QPointF(-6, -6))
+        path.lineTo(6, 6)
+        path.lineTo(0, 12)
+        path.lineTo(0, -12)
+        path.lineTo(6, -6)
+        path.lineTo(-6, 6)
+        p.drawPath(path)
+    p.restore()
+
+
+def draw_bolt(p: QPainter, c: QPointF, color: QColor, gap: QColor, s: float = 1.0):
+    """Молния зарядки поверх кольца: сначала «вырез» цветом фона, потом сама молния."""
+    path = QPainterPath(QPointF(1.5, -8))
+    for pt in ((-5, 1), (-0.5, 1), (-2, 8), (5, -1.5), (0.5, -1.5), (2.5, -8)):
+        path.lineTo(*pt)
+    path.closeSubpath()
+    p.save()
+    p.translate(c)
+    p.scale(s, s)
+    p.setPen(QPen(gap, 5.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(gap)
+    p.drawPath(path)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawPath(path)
+    p.restore()
+
+
 def draw_expand(p, c, color, d=6.0, arm=3.6, width=1.8):
     """«Во весь экран»: четыре уголка квадрата."""
     x, y = c.x(), c.y()

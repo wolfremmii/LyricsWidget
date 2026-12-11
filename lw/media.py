@@ -48,7 +48,8 @@ class MediaWorker(QObject):
     state_changed = Signal(object)
     cover_changed = Signal(object)    # (key, bytes | None)
     lyrics_changed = Signal(object)   # (key, Lyrics)
-    battery_changed = Signal(object)  # [{"name", "level"}] — подключённые наушники с известным зарядом
+    battery_changed = Signal(object)  # [{"name", "level", "kind"}] — подключённые устройства с зарядом
+    airpods_changed = Signal(object)  # {"name", "left", "right", "case", …_charging} или None
     failed = Signal(str)
 
     def __init__(self, general: dict):
@@ -62,12 +63,45 @@ class MediaWorker(QObject):
         self._track_key = None
         self._last_duration = 0.0
         self._stopping = False
+        self._airpods_wanted = False   # слушать AirPods (нужно только виджету «Заряд устройств»)
+        self._airpods_task = None
 
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
 
     def stop(self):
         self._stopping = True
+
+    def set_airpods_watch(self, on: bool):
+        """Включить/выключить прослушивание сообщений AirPods (из главного потока)."""
+        self._airpods_wanted = on
+        if on and self.loop is not None:
+            self.loop.call_soon_threadsafe(self._ensure_airpods)
+
+    def _ensure_airpods(self):
+        if self._airpods_wanted and (self._airpods_task is None or self._airpods_task.done()):
+            self._airpods_task = asyncio.ensure_future(self._airpods_loop())
+
+    async def _airpods_loop(self):
+        try:
+            from .airpods import AirPodsWatcher
+            w = AirPodsWatcher()
+            w.start()
+        except Exception as e:  # нет Bluetooth LE / пакета — просто без AirPods
+            log("airpods disabled:", repr(e))
+            return
+        last = "init"
+        try:
+            while not self._stopping and self._airpods_wanted:
+                cur = w.current()
+                if cur != last:
+                    last = cur
+                    self.airpods_changed.emit(cur)
+                await asyncio.sleep(3)
+        finally:
+            w.stop()
+            if last not in ("init", None):
+                self.airpods_changed.emit(None)
 
     def command(self, name: str, *args):
         if self.loop:
@@ -107,14 +141,18 @@ class MediaWorker(QObject):
             GlobalSystemMediaTransportControlsSessionManager as Manager
         self.manager = await Manager.request_async()
         battery_task = asyncio.ensure_future(self._battery_loop())
+        self._ensure_airpods()
         try:
             await self._poll_loop()
-        finally:  # при выходе аккуратно останавливаем опрос заряда (он спит по 15 с)
-            battery_task.cancel()
-            try:
-                await battery_task
-            except BaseException:
-                pass
+        finally:  # при выходе аккуратно останавливаем опрос заряда (он спит по 15 с) и AirPods
+            for task in (battery_task, self._airpods_task):
+                if task is None:
+                    continue
+                task.cancel()
+                try:
+                    await task
+                except BaseException:
+                    pass
 
     async def _poll_loop(self):
         errors = 0
@@ -369,7 +407,11 @@ class DemoWorker(QObject):
     cover_changed = Signal(object)
     lyrics_changed = Signal(object)
     battery_changed = Signal(object)
+    airpods_changed = Signal(object)
     failed = Signal(str)
+
+    def set_airpods_watch(self, on: bool):
+        pass
 
     def __init__(self, cover_path=None, start_pos=78.0):
         super().__init__()

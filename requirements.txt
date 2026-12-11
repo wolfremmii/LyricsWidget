@@ -7,3 +7,4 @@ winrt-Windows.Media.Control>=2.0
 winrt-Windows.Storage.Streams>=2.0
 winrt-Windows.Devices.Bluetooth>=2.0
 winrt-Windows.Devices.Enumeration>=2.0
+winrt-Windows.Devices.Bluetooth.Advertisement>=2.0

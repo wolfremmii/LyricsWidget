@@ -183,6 +183,25 @@ def remove_shortcuts():
 
 # ───────────────────────────── окна ─────────────────────────────
 
+class _SYSTEM_POWER_STATUS(ctypes.Structure):
+    _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                ("BatteryLifeTime", ctypes.c_ulong), ("BatteryFullLifeTime", ctypes.c_ulong)]
+
+
+def laptop_power():
+    """Заряд этого компьютера: {"level", "plugged", "charging"} или None, если батареи нет."""
+    if not IS_WIN:
+        return None
+    s = _SYSTEM_POWER_STATUS()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)):
+        return None
+    if s.BatteryFlag & 128 or s.BatteryFlag == 255 or s.BatteryLifePercent > 100:  # нет батареи / неизвестно
+        return None
+    return {"level": int(s.BatteryLifePercent), "plugged": s.ACLineStatus == 1,
+            "charging": bool(s.BatteryFlag & 8)}
+
+
 DESKTOP_CLASSES = ("WorkerW", "Progman")
 
 

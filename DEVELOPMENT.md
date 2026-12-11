@@ -106,6 +106,16 @@
   сигнал `battery_changed` → `on_battery`; в углу плеера слева от погоды, ≤20 % — красноватым.
   Нужны пакеты `winrt-Windows.Devices.Bluetooth/Enumeration` (без них просто нет заряда).
   Демо: `--battery 64`.
+- Виджет «Заряд устройств» (`widgets/battery_widget.py`, тип `battery`): кольца как в iOS
+  (зелёные, ≤20 % красные, молния — заряжается), формы `row` 492×232 (до 4 колец с %) и `grid`
+  232×232. Источники: ноутбук — `system.laptop_power` (GetSystemPowerStatus, раз в 20 с);
+  AirPods — `lw/airpods.py`: `BluetoothLEAdvertisementWatcher`, данные Apple 0x004C тип 0x07
+  (левый/правый/кейс шагом 10 %, признаки зарядки, `parse`), берём сильнейший свежий сигнал
+  (≥ −72 дБм, ≤ 40 с); слушаем только пока есть видимый виджет с `show_airpods`
+  (`Manager._update_airpods_watch` → `MediaWorker.set_airpods_watch`); остальное — `battery.read_connected`
+  с типом устройства (`kind` по Class of Device / BLE Appearance). Телефоны не показываем
+  (пользователь не хочет), мышь с USB-приёмником CompX (VID 3554) заряд стандартно не отдаёт.
+  «+» в настройках предлагает тип виджета.
 - Эквалайзер в полоске: три столбика (`_paint_eq`, `eq_height` — две синусоиды), уровень
   `eq_level` плавно растёт при воспроизведении и опадает на паузе; таймер 33 мс, пока виден.
 - Иконка: `%APPDATA%\LyricsWidget\icon-v2.ico` (номер в имени — против кеша иконок Windows);
@@ -125,6 +135,11 @@
   exe — `--fullscreen-shot f.png --delay 6000`, а не `--screenshot` (1.5 с).
 
 ## Проверка
+- **Все проверки разом:** `.venv\Scripts\python.exe tests\run_all.py` (`--no-net` — без lrclib.net):
+  сценарии `tests/test_*.py` (слои, редактирование и границы, экраны и настройки, виджет заряда,
+  автовыбор текста) + сверка стандартного вида с эталоном. Окна на секунды появляются на
+  экране, курсор двигается; настройки пользователя не трогаются (демо/readonly).
+  Новые проверки класть сюда же, а не во временную папку.
 - Снимки (запуск со снимком ничего не сохраняет и не мешает запущенному виджету):
   `.venv\Scripts\python.exe widget.py --screenshot out.png` (живые данные) или с `--demo`
   (без Windows-медиа). Флаги: `--lyrics`, `--compact`, `--size 2.5`, `--layer top`,

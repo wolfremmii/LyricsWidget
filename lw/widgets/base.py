@@ -305,6 +305,12 @@ class BaseWidget(QWidget):
     def apply_geometry(self):
         pass
 
+    def on_airpods(self, data):
+        """Заряд AirPods (нужен только виджету «Заряд устройств»)."""
+
+    def on_battery(self, devices):
+        """Заряд подключённых Bluetooth-устройств."""
+
     def apply_config(self, key: str):
         if key == "layer":
             self.apply_layer()
