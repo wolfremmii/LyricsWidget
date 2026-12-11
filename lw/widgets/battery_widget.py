@@ -1,8 +1,8 @@
 """Виджет «Заряд устройств» в духе виджета заряда iOS: кольца с иконками и процентами.
 
-Что показывает: этот ноутбук, AirPods по отдельности (левый, правый, кейс — из их
-Bluetooth-сообщений, см. lw/airpods.py) и подключённые Bluetooth-устройства, заряд которых
-знает Windows (наушники, мыши, клавиатуры). Два вида: «в ряд» (до 4 колец с процентами,
+Что показывает: этот ноутбук, беспроводные наушники по отдельности (левый, правый, кейс — из их
+Bluetooth-сообщений, см. lw/buds.py: AirPods/Beats и наушники с Google Fast Pair) и
+подключённые Bluetooth-устройства, заряд которых знает Windows (наушники, мыши, клавиатуры). Два вида: «в ряд» (до 4 колец с процентами,
 492×232) и «квадрат» (2×2 без процентов, 232×232).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ RED = QColor(255, 69, 58)
 TRACK = QColor(255, 255, 255, 38)
 LAYOUTS = {"row": (492.0, 232.0), "grid": (232.0, 232.0)}
 MARGIN = 24
-NAMES = {"laptop": "Этот ноутбук", "airpod_l": "Левый", "airpod_r": "Правый", "case": "Кейс"}
+PARTS = (("left", "левый"), ("right", "правый"), ("case", "кейс"))
 
 
 class BatteryWidget(BaseWidget):
@@ -30,7 +30,7 @@ class BatteryWidget(BaseWidget):
     DEFAULTS = {
         "layout": "row",            # row — в ряд с процентами; grid — квадрат 2×2
         "show_laptop": True,
-        "show_airpods": True,
+        "show_buds": True,
         "show_bluetooth": True,
         "color_bg": None,
         "bg_opacity": 246 / 255,
@@ -39,10 +39,11 @@ class BatteryWidget(BaseWidget):
     FIELDS = [
         {"section": "Что показывать", "tab": "Устройства"},
         {"key": "show_laptop", "label": "", "kind": "bool", "text": "Этот ноутбук"},
-        {"key": "show_airpods", "label": "", "kind": "bool",
-         "text": "AirPods: левый, правый и кейс (когда вынуты из кейса или крышка открыта)",
-         "hint": "Заряд AirPods виден шагом 10 % — столько сообщают сами наушники. Подключать их к "
-                 "компьютеру не обязательно, но они должны быть рядом."},
+        {"key": "show_buds", "label": "", "kind": "bool",
+         "text": "Беспроводные наушники: левый, правый и кейс (когда вынуты из кейса или крышка открыта)",
+         "hint": "AirPods и Beats, а также наушники с Google Fast Pair (Sony, JBL, Pixel Buds, Jabra, Bose, "
+                 "Nothing и др.). Подключать их к компьютеру не обязательно, но они должны быть рядом. "
+                 "У AirPods заряд виден шагом 10 %."},
         {"key": "show_bluetooth", "label": "", "kind": "bool",
          "text": "Другие Bluetooth-устройства, заряд которых знает Windows (наушники, мышь, клавиатура)"},
         {"section": "Вид", "tab": "Вид"},
@@ -61,7 +62,7 @@ class BatteryWidget(BaseWidget):
         self.BASE_W, self.BASE_H = LAYOUTS.get(cfg.get("layout"), LAYOUTS["row"])
         self.pal = Palette(cfg)
         self.laptop = system.laptop_power()
-        self.airpods = None
+        self.buds: list = []
         self.bluetooth: list = []
         self.items: list = []
         self.hover_item = None
@@ -84,8 +85,8 @@ class BatteryWidget(BaseWidget):
         self.bluetooth = devices or []
         self._rebuild()
 
-    def on_airpods(self, data):
-        self.airpods = data
+    def on_buds(self, devices):
+        self.buds = devices or []
         self._rebuild()
 
     # остальным виджетам нужен трек — этому нет
@@ -100,18 +101,30 @@ class BatteryWidget(BaseWidget):
         """Список колец: (иконка, %, заряжается, подпись)."""
         c, items = self.cfg, []
         if c.get("show_laptop", True) and self.laptop:
-            items.append(("laptop", self.laptop["level"], self.laptop["plugged"], NAMES["laptop"]))
-        ap = self.airpods if c.get("show_airpods", True) else None
-        if ap:
-            for part, key in (("airpod_l", "left"), ("airpod_r", "right"), ("case", "case")):
-                if ap.get(key) is not None:
-                    items.append((part, ap[key], ap.get(f"{key}_charging", False), f"{ap['name']}: {NAMES[part]}"))
+            items.append(("laptop", self.laptop["level"], self.laptop["plugged"], "Этот ноутбук"))
+        bluetooth = [d for d in self.bluetooth if d.get("kind") != "phone"]  # телефон не показываем
+        for b in (self.buds if c.get("show_buds", True) else []):
+            name = b.get("name") or "Наушники"
+            # те же наушники, подключённые к компьютеру, — второй раз общим зарядом не показываем
+            same = [d for d in bluetooth if d.get("kind") == "headphones" and (
+                d.get("name", "").casefold() == name.casefold()
+                or (b.get("source") == "apple" and any(w in d.get("name", "").casefold()
+                                                       for w in ("airpods", "beats")))
+                or (b.get("source") == "fastpair" and name == "Наушники"))]
+            if same:
+                if name == "Наушники":  # у Fast Pair имени в сообщении нет — берём у Windows
+                    name = same[0].get("name") or name
+                bluetooth.remove(same[0])
+            if b.get("single"):
+                items.append(("headphones", b["level"], b.get("charging", False), name))
+                continue
+            apple = b.get("source") == "apple"
+            for key, word in PARTS:
+                if b.get(key) is not None:
+                    icon = "case" if key == "case" else ("airpod_" if apple else "bud_") + key[0]
+                    items.append((icon, b[key], b.get(f"{key}_charging", False), f"{name}: {word}"))
         if c.get("show_bluetooth", True):
-            for d in self.bluetooth:
-                if d.get("kind") == "phone":
-                    continue  # телефон пользователь показывать не хочет
-                if ap and "airpods" in d.get("name", "").casefold():
-                    continue  # AirPods уже показаны по отдельности
+            for d in bluetooth:
                 items.append((d.get("kind") or "other", d["level"], False, d.get("name", "")))
         self.items = items[:4]
         self.update()

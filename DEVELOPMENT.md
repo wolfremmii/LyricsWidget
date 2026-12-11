@@ -109,11 +109,15 @@
 - Виджет «Заряд устройств» (`widgets/battery_widget.py`, тип `battery`): кольца как в iOS
   (зелёные, ≤20 % красные, молния — заряжается), формы `row` 492×232 (до 4 колец с %) и `grid`
   232×232. Источники: ноутбук — `system.laptop_power` (GetSystemPowerStatus, раз в 20 с);
-  AirPods — `lw/airpods.py`: `BluetoothLEAdvertisementWatcher`, данные Apple 0x004C тип 0x07
-  (левый/правый/кейс шагом 10 %, признаки зарядки, `parse`), берём сильнейший свежий сигнал
-  (≥ −72 дБм, ≤ 40 с); слушаем только пока есть видимый виджет с `show_airpods`
-  (`Manager._update_airpods_watch` → `MediaWorker.set_airpods_watch`); остальное — `battery.read_connected`
-  с типом устройства (`kind` по Class of Device / BLE Appearance). Телефоны не показываем
+  наушники по отдельности — `lw/buds.py` (`BudsWatcher`, активное сканирование
+  `BluetoothLEAdvertisementWatcher`): Apple/Beats — данные производителя 0x004C тип 0x07
+  (`parse_apple`, шаг 10 %, накладные из `SINGLE` — один заряд), Google Fast Pair — данные службы
+  0xFE2C, поле типа 3/4 длиной 3 (`parse_fast_pair`; имени в сообщении нет — берём из ответа на
+  сканирование или у подключённых наушников Windows, тогда их общий заряд не дублируем). Берём
+  свежие (≤ 40 с) с сигналом ≥ −72 дБм, до 2 наушников; слушаем только пока есть видимый виджет
+  с `show_buds` (`Manager._update_buds_watch` → `MediaWorker.set_buds_watch`; старый ключ
+  `show_airpods` переносится в `_normalize`). Атрибут силы сигнала — `raw_signal_strength_in_dbm`.
+  Остальное — `battery.read_connected` с типом устройства (`kind` по Class of Device / BLE Appearance). Телефоны не показываем
   (пользователь не хочет), мышь с USB-приёмником CompX (VID 3554) заряд стандартно не отдаёт.
   «+» в настройках предлагает тип виджета.
 - Эквалайзер в полоске: три столбика (`_paint_eq`, `eq_height` — две синусоиды), уровень

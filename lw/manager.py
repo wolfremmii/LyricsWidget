@@ -76,9 +76,9 @@ class Manager(QObject):
         self.worker.lyrics_changed.connect(self._on_lyrics)
         self.worker.failed.connect(self._on_failed)
         self.worker.battery_changed.connect(self._on_battery)
-        self.worker.airpods_changed.connect(self._on_airpods)
+        self.worker.buds_changed.connect(self._on_buds)
         self.last_battery = []
-        self.last_airpods = None
+        self.last_buds = []
         app.aboutToQuit.connect(self.worker.stop)
 
         self._save_timer = QTimer(self, singleShot=True, interval=400)
@@ -122,6 +122,8 @@ class Manager(QObject):
             cls = WIDGET_TYPES.get(w.get("type"))
             if cls is None:
                 continue  # неизвестный тип (из будущей версии) — не трогаем
+            if "show_airpods" in w:  # 2.3: «AirPods» → «беспроводные наушники» (любые)
+                w.setdefault("show_buds", w.pop("show_airpods"))
             for k, v in cls.defaults().items():
                 w.setdefault(k, v)
             if not w.get("id") or w["id"] in used:
@@ -171,8 +173,8 @@ class Manager(QObject):
             self._sync_window(w)
         elif wid in self.windows:
             self.windows[wid].apply_config(key)
-        if key == "show_airpods":
-            self._update_airpods_watch()
+        if key == "show_buds":
+            self._update_buds_watch()
         self.notify(wid, source)
 
     def notify(self, wid: str, source=None):
@@ -256,14 +258,14 @@ class Manager(QObject):
                 win.on_idle(self.last_track, self.last_track_cover)
                 win.on_weather(self.weather.current())
                 win.on_battery(self.last_battery)
-                win.on_airpods(self.last_airpods)
+                win.on_buds(self.last_buds)
                 self.windows[wid] = win
                 win.show()
         elif wid in self.windows:
             win = self.windows.pop(wid)
             win.hide()
             win.deleteLater()
-        self._update_airpods_watch()
+        self._update_buds_watch()
 
     def add_widget(self, type_name: str = "now_playing") -> str:
         w = self._new_widget_cfg(type_name)
@@ -438,16 +440,16 @@ class Manager(QObject):
         for w in self.windows.values():
             w.on_battery(devices)
 
-    def _on_airpods(self, data):
-        self.last_airpods = data
+    def _on_buds(self, devices):
+        self.last_buds = devices or []
         for w in self.windows.values():
-            w.on_airpods(data)
+            w.on_buds(self.last_buds)
 
-    def _update_airpods_watch(self):
-        """Слушать AirPods только когда есть видимый виджет «Заряд» с включёнными AirPods."""
-        want = any(w.get("type") == "battery" and w.get("enabled", True) and w.get("show_airpods", True)
+    def _update_buds_watch(self):
+        """Слушать наушники только когда есть видимый виджет «Заряд» с включёнными наушниками."""
+        want = any(w.get("type") == "battery" and w.get("enabled", True) and w.get("show_buds", True)
                    for w in self.cfg["widgets"])
-        self.worker.set_airpods_watch(want)
+        self.worker.set_buds_watch(want)
 
     def can_play_last(self) -> bool:
         return bool(self.last_track) and "spotify" in self.last_track.get("app", "").lower()

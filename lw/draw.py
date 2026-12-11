@@ -197,6 +197,13 @@ def draw_device(p: QPainter, c: QPointF, kind: str, color: QColor, bg: QColor, s
         p.drawRoundedRect(QRectF(0.6, -5, 4.6, 18), 2.3, 2.3)          # ножка
         p.setBrush(bg)
         p.drawEllipse(QPointF(-5.2, -6.6), 2.2, 2.2)                  # сеточка динамика
+    elif kind in ("bud_l", "bud_r"):  # обычный «вкладыш» без ножки
+        if kind == "bud_r":
+            p.scale(-1, 1)
+        p.drawEllipse(QPointF(1.5, 1), 8.5, 9.5)                      # корпус
+        p.drawEllipse(QPointF(-6, -6.5), 4.6, 4.2)                    # амбушюра
+        p.setBrush(bg)
+        p.drawEllipse(QPointF(3, 2.5), 3.2, 3.2)                      # сенсорная панель
     elif kind == "case":
         body = QPainterPath()
         body.addRoundedRect(QRectF(-13, -9.5, 26, 19), 6, 6)
