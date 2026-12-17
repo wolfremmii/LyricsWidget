@@ -1,6 +1,8 @@
-"""Общее для проверочных сценариев: путь к проекту, QApplication, check() и пошаговый запуск."""
+"""Shared code of the test scenarios: project path, QApplication, check() and step-by-step runs."""
 import os
 import sys
+
+os.environ["LYRICSWIDGET_LANG"] = "en"  # the checks compare visible texts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -22,18 +24,18 @@ def check(name, ok, extra=""):
 def make_app():
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setQuitOnLastWindowClosed(False)  # как в main.py
+    app.setQuitOnLastWindowClosed(False)  # as in main.py
     return app
 
 
 def run_steps(app, steps):
-    """steps: [(функция, задержка мс)] — по очереди, затем итог и выход."""
+    """steps: [(function, delay in ms)], run one after another, then the total and exit."""
     def run(i=0):
         if i < len(steps):
             fn, delay = steps[i]
             QTimer.singleShot(delay, lambda: (fn(), run(i + 1)))
         else:
-            print("\nИТОГО:", sum(results), "из", len(results), flush=True)
+            print("\nTOTAL:", sum(results), "of", len(results), flush=True)
             app.exit(0 if all(results) else 1)
     run()
     sys.exit(app.exec())

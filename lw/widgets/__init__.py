@@ -1,4 +1,4 @@
-"""Реестр типов виджетов. Новый тип — добавить класс сюда (см. base.py)."""
+"""Registry of widget types. To add a new type, add its class here (see base.py)."""
 from .battery_widget import BatteryWidget
 from .now_playing import NowPlayingWidget
 

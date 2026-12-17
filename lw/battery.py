@@ -1,10 +1,10 @@
-"""Заряд Bluetooth-наушников.
+"""Battery level of Bluetooth headphones.
 
-Windows хранит заряд гарнитуры в свойстве устройства {104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2
-(его же показывает «Параметры → Bluetooth»). Значение остаётся и после отключения, поэтому
-подключение проверяем отдельно через WinRT BluetoothDevice.connection_status.
+Windows keeps the headset battery level in device property {104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2
+(the one shown in Settings → Bluetooth). The value remains after the device disconnects, so the
+connection is checked separately through WinRT BluetoothDevice.connection_status.
 
-read_connected() — корутина, вызывать из потока с WinRT (MediaWorker).
+read_connected() is a coroutine; call it from the WinRT thread (MediaWorker).
 """
 from __future__ import annotations
 
@@ -12,6 +12,9 @@ import ctypes
 import re
 import sys
 import uuid
+
+from .i18n import tr
+from .locales.ru import WORD_HEADPHONES
 
 IS_WIN = sys.platform == "win32"
 
@@ -35,17 +38,17 @@ def _key(guid: str, pid: int) -> _DEVPROPKEY:
 
 
 _BATTERY = _key("104EA319-6EE2-4701-BD47-8DDBF425BBE5", 2)
-# адрес в ID устройства: «…&0&E461F4A2089E_C00000000» (классический BT) или «BTHLE\DEV_E461F4A2089E\…»
+# address in the device ID: "…&0&E461F4A2089E_C00000000" (classic Bluetooth) or "BTHLE\DEV_E461F4A2089E\…"
 _MAC = re.compile(r"[&_]([0-9A-F]{12})(?:_|\\|$)", re.I)
 
 
 def _battery_nodes() -> dict:
-    """{bluetooth-адрес (int): заряд %} по всем устройствам, у которых Windows знает заряд."""
+    """{Bluetooth address (int): battery %} for every device whose level Windows knows."""
     if not IS_WIN:
         return {}
     cfg = ctypes.WinDLL("cfgmgr32")
     size = ctypes.c_ulong()
-    if cfg.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), None, 0x100) != 0:  # только присутствующие
+    if cfg.CM_Get_Device_ID_List_SizeW(ctypes.byref(size), None, 0x100) != 0:  # present devices only
         return {}
     buf = ctypes.create_unicode_buffer(size.value)
     if cfg.CM_Get_Device_ID_ListW(None, buf, size.value, 0x100) != 0:
@@ -68,7 +71,7 @@ def _battery_nodes() -> dict:
 
 
 def _kind_classic(dev) -> str:
-    """Тип по Bluetooth Class of Device: наушники, мышь, клавиатура, телефон…"""
+    """Kind by Bluetooth Class of Device: headphones, mouse, keyboard, phone…"""
     try:
         raw = int(dev.class_of_device.raw_value)
     except Exception:
@@ -86,9 +89,9 @@ def _kind_classic(dev) -> str:
 
 
 def _kind_le(dev) -> str:
-    """Тип по внешнему виду BLE-устройства (GAP Appearance)."""
+    """Kind by the BLE device appearance (GAP Appearance)."""
     name = (dev.name or "").casefold()
-    if any(w in name for w in ("pods", "buds", "headphone", "headset", "наушник")):
+    if any(w in name for w in ("pods", "buds", "headphone", "headset", WORD_HEADPHONES)):
         return "headphones"
     try:
         cat, sub = int(dev.appearance.category), int(dev.appearance.subcategory)
@@ -100,13 +103,13 @@ def _kind_le(dev) -> str:
         return "computer"
     if cat == 0x0F:
         return {1: "keyboard", 2: "mouse"}.get(sub, "other")
-    if cat in (0x25, 0x0941 >> 6):  # «носимое аудио»
+    if cat in (0x25, 0x0941 >> 6):  # "wearable audio"
         return "headphones"
     return "other"
 
 
 async def read_connected() -> list:
-    """[{"name", "level", "kind"}] — только подключённые сейчас устройства с известным зарядом.
+    """[{"name", "level", "kind"}]: only devices connected right now with a known battery level.
     kind: headphones | mouse | keyboard | phone | computer | other."""
     nodes = _battery_nodes()
     if not nodes:
@@ -115,13 +118,13 @@ async def read_connected() -> list:
     out = []
     for addr, level in nodes.items():
         dev = kind = None
-        try:  # классический Bluetooth
+        try:  # classic Bluetooth
             dev = await BluetoothDevice.from_bluetooth_address_async(addr)
             if dev is not None:
                 kind = _kind_classic(dev)
         except Exception:
             dev = None
-        if dev is None:  # Bluetooth LE (мыши, часы, телефоны)
+        if dev is None:  # Bluetooth LE (mice, watches, phones)
             try:
                 dev = await BluetoothLEDevice.from_bluetooth_address_async(addr)
                 if dev is not None:
@@ -129,5 +132,5 @@ async def read_connected() -> list:
             except Exception:
                 dev = None
         if dev is not None and dev.connection_status == BluetoothConnectionStatus.CONNECTED:
-            out.append({"name": dev.name or "Устройство", "level": int(level), "kind": kind or "other"})
+            out.append({"name": dev.name or tr("Device"), "level": int(level), "kind": kind or "other"})
     return out

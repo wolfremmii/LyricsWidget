@@ -1,4 +1,4 @@
-"""Пути, лог и конфиг (формат v2: general + widgets[])."""
+"""Paths, log and config (format v2: general + widgets[])."""
 from __future__ import annotations
 
 import json
@@ -8,8 +8,8 @@ import time
 
 APP_NAME = "LyricsWidget"
 VERSION = "2.4"
-FROZEN = bool(getattr(sys, "frozen", False))  # запущено как собранный LyricsWidget.exe (PyInstaller)
-# папка программы и то, что запускать (для автозапуска и ярлыков)
+FROZEN = bool(getattr(sys, "frozen", False))  # running as the built LyricsWidget.exe (PyInstaller)
+# application folder and what to launch (for startup and shortcuts)
 ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENTRY = sys.executable if FROZEN else os.path.join(ROOT, "widget.py")
 
@@ -25,9 +25,9 @@ DATA_DIR = _data_dir()
 CACHE_DIR = os.path.join(DATA_DIR, "cache")
 CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 LOG_PATH = os.path.join(DATA_DIR, "log.txt")
-LAST_TRACK_PATH = os.path.join(DATA_DIR, "last_track.json")   # для экрана «ничего не играет»
+LAST_TRACK_PATH = os.path.join(DATA_DIR, "last_track.json")   # for the idle screen
 LAST_COVER_PATH = os.path.join(DATA_DIR, "last_cover.img")
-# номер в имени — чтобы после смены рисунка Windows не показывала старую иконку из своего кеша
+# the number in the name keeps Windows from showing the old icon from its cache after a redesign
 ICON_PATH = os.path.join(DATA_DIR, "icon-v2.ico")
 
 
@@ -46,30 +46,31 @@ def log(*parts):
         pass
 
 
-# ───────────────────────────── конфиг ─────────────────────────────
+# ───────────────────────────── config ─────────────────────────────
 # {
 #   "version": 2,
 #   "general": {"preferred_app": "Spotify", "first_run_done": true},
 #   "widgets": [{"id": "w1", "type": "now_playing", "name": "...", "enabled": true, ...}]
 # }
-# Значения по умолчанию для виджетов задаёт сам тип виджета (см. lw/widgets).
+# Widget defaults are defined by the widget type itself (see lw/widgets).
 
 GENERAL_DEFAULTS = {
-    "preferred_app": "Spotify",   # какой плеер предпочитать, если играет несколько
-    "first_run_done": False,      # автозапуск и ярлыки уже настроены
-    "cache_limit_mb": 20,         # лимит кеша текстов, 0 — без ограничения
-    "hires_covers": True,         # искать обложку в высоком качестве (iTunes / Deezer)
-    "weather_enabled": True,      # погода на экране «ничего не играет»
-    "weather_place": "",          # город, найденный в настройках (например, «Москва, Россия»)
+    "language": "auto",           # interface language: "auto" (same as Windows), "en" or "ru"
+    "preferred_app": "Spotify",   # which player to prefer when several are playing
+    "first_run_done": False,      # startup and shortcuts are already set up
+    "cache_limit_mb": 20,         # lyrics cache limit, 0 means unlimited
+    "hires_covers": True,         # look for a high-quality cover (iTunes / Deezer)
+    "weather_enabled": True,      # weather on the idle screen
+    "weather_place": "",          # city found in the settings (for example, "London, England, United Kingdom")
     "weather_lat": None,
     "weather_lon": None,
 }
 
 
 def _migrate_v1(data: dict) -> dict:
-    """Старый плоский конфиг версии 1 → v2. Размер («scale») не переносим: теперь он считается
-    иначе (от стандартного физического размера); «поверх окон» тоже сбрасываем — в v2 виджет
-    по умолчанию живёт на рабочем столе."""
+    """Old flat config of version 1 → v2. The size ("scale") is not carried over: it is now measured
+    differently (from the standard physical size). "Always on top" is reset as well: in v2 the widget
+    lives on the desktop by default."""
     w = {"id": "w1", "type": "now_playing"}
     for k in ("x", "y", "font_family", "lyrics_offset_ms", "start_in_lyrics"):
         if k in data:
@@ -88,7 +89,7 @@ def load_config() -> dict:
         pass
     except Exception as e:
         log("config read error:", e)
-        try:  # не затираем испорченный файл молча
+        try:  # do not silently overwrite a damaged file
             os.replace(CONFIG_PATH, CONFIG_PATH + ".bad")
         except OSError:
             pass

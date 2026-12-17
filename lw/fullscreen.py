@@ -1,6 +1,6 @@
-"""Полноэкранный режим в духе Яндекс Музыки: размытая обложка на фоне, слева большая обложка
-с названием, прогрессом и кнопками, справа крупный синхронизированный текст. Клик по строке —
-перемотка к ней. Esc — выход, пробел — пауза. Без музыки — большие часы, дата и погода."""
+"""Full-screen mode: a blurred cover in the background, on the left a large cover with the title,
+progress bar and buttons, on the right large synchronized lyrics. Click a line to seek to it.
+Esc exits, Space pauses. Without music: a large clock, the date and the weather."""
 from __future__ import annotations
 
 import bisect
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QWidget
 from .common import APP_NAME
 from .draw import (crop_spotify_thumb, draw_next, draw_note, draw_pause, draw_play, draw_prev, draw_repeat,
                    draw_weather, fmt_time, font)
+from .i18n import format_date, tr
 from .lyrics import Lyrics
 from .media import TrackState
 from .weather import fmt_temp, weather_kind
@@ -30,8 +31,8 @@ class FullscreenView(QWidget):
     def __init__(self, manager, cfg: dict):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
         self.m = manager
-        self.cfg = cfg                      # конфиг виджета, из которого открыли (шрифт, сдвиг текста)
-        self.setWindowTitle(f"{APP_NAME} — во весь экран")
+        self.cfg = cfg                      # config of the widget it was opened from (font, lyrics offset)
+        self.setWindowTitle(tr("{app}: full screen").format(app=APP_NAME))
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setFocusPolicy(Qt.StrongFocus)
@@ -56,15 +57,15 @@ class FullscreenView(QWidget):
         self.last_move = time.monotonic()
         self._last_tick = time.monotonic()
         self._last_full = 0.0
-        self.bg_full: QPixmap | None = None   # фон целиком (размытая обложка + затемнение) — готовой картинкой
-        self.cover_card: QPixmap | None = None  # обложка со скруглением и тенью
-        self.line_pm: dict = {}               # строки текста, отрисованные заранее
+        self.bg_full: QPixmap | None = None   # the whole background (blurred cover + shade), prerendered
+        self.cover_card: QPixmap | None = None  # cover with rounded corners and a shadow
+        self.line_pm: dict = {}               # lyrics lines rendered in advance
         self.timer = QTimer(self)
-        self.timer.setTimerType(Qt.PreciseTimer)  # обычный таймер Windows даёт неровные 15/31 мс
+        self.timer.setTimerType(Qt.PreciseTimer)  # the regular Windows timer gives uneven 15/31 ms
         self.timer.timeout.connect(self.tick)
         self.timer.start(16)
 
-    # ───────────── данные (как у виджета) ─────────────
+    # ───────────── data (same as the widget) ─────────────
     def cur_pos(self) -> float:
         p = self.base_pos + ((time.monotonic() - self.base_t) if self.state.playing else 0.0)
         if self.state.duration > 0:
@@ -112,14 +113,14 @@ class FullscreenView(QWidget):
     def idle(self) -> bool:
         return not self.state.has_session
 
-    # ───────────── раскладка ─────────────
+    # ───────────── layout ─────────────
     def _metrics(self):
         w, h = self.width(), self.height()
-        cs = min(h * 0.46, w * 0.30)                       # сторона обложки
-        cx = w * 0.25                                      # центр левой колонки
-        y0 = h / 2 - (cs + 190) / 2                        # обложка + подписи и кнопки по центру
+        cs = min(h * 0.46, w * 0.30)                       # cover side
+        cx = w * 0.25                                      # center of the left column
+        y0 = h / 2 - (cs + 190) / 2                        # cover, captions and buttons centered vertically
         cover = QRectF(cx - cs / 2, y0, cs, cs)
-        lx0, lx1 = w * 0.49, w * 0.93                      # колонка текста
+        lx0, lx1 = w * 0.49, w * 0.93                      # lyrics column
         return cover, lx0, lx1
 
     def _fonts(self):
@@ -143,8 +144,8 @@ class FullscreenView(QWidget):
         self._rebuild_images()
 
     def _rebuild_images(self):
-        """Обложка в нужном размере, размытый фон из неё (уменьшение и плавное увеличение)
-        и готовые картинки фона и обложки — чтобы кадр рисовался быстро."""
+        """The cover at the required size, a blurred background made from it (shrink, then enlarge
+        smoothly) and prerendered background and cover images, so that a frame is drawn quickly."""
         if self.width() <= 0:
             return
         cover, _, _ = self._metrics()
@@ -155,7 +156,7 @@ class FullscreenView(QWidget):
             return
         side = int(cover.width() * dpr)
         self.cover = QPixmap.fromImage(self.cover_src.scaled(side, side, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        # сильное размытие: ужимаем до 10×10 и плавно растягиваем в несколько шагов
+        # strong blur: shrink to 10×10 and enlarge smoothly in several steps
         img = self.cover_src.scaled(48, 48, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         img = img.scaled(10, 10, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         for side_ in (40, 160):
@@ -169,7 +170,7 @@ class FullscreenView(QWidget):
         self._compose()
 
     def _compose(self):
-        """Фон с затемнением и обложку с тенью рисуем один раз, в кадре — только копируем."""
+        """The shaded background and the cover with a shadow are drawn once; a frame only copies them."""
         w, h = self.width(), self.height()
         dpr = self.devicePixelRatioF()
         full = QPixmap(int(w * dpr), int(h * dpr))
@@ -183,14 +184,14 @@ class FullscreenView(QWidget):
             g.setColorAt(0, QColor(40, 42, 48))
             g.setColorAt(1, QColor(18, 18, 20))
             p.fillRect(QRectF(0, 0, w, h), g)
-        shade = QLinearGradient(0, 0, w, 0)  # справа темнее — чтобы текст читался на любой обложке
+        shade = QLinearGradient(0, 0, w, 0)  # darker on the right, so lyrics are readable on any cover
         shade.setColorAt(0, QColor(0, 0, 0, 125))
         shade.setColorAt(1, QColor(0, 0, 0, 185))
         p.fillRect(QRectF(0, 0, w, h), shade)
         p.end()
         self.bg_full = full
 
-        dark = QPixmap(int(w * dpr), int(h * dpr))  # без обложки (экран «ничего не играет»)
+        dark = QPixmap(int(w * dpr), int(h * dpr))  # without a cover (idle screen)
         dark.setDevicePixelRatio(dpr)
         p = QPainter(dark)
         g = QLinearGradient(0, 0, w, h)
@@ -202,14 +203,14 @@ class FullscreenView(QWidget):
         self.bg_dark = dark
 
         cover, _, _ = self._metrics()
-        m = 40  # поля под тень
+        m = 40  # margins for the shadow
         card = QPixmap(int((cover.width() + 2 * m) * dpr), int((cover.height() + 2 * m) * dpr))
         card.setDevicePixelRatio(dpr)
         card.fill(Qt.transparent)
         p = QPainter(card)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         local = QRectF(m, m, cover.width(), cover.height())
-        for i, a in enumerate((0.10, 0.07, 0.04)):  # мягкая тень
+        for i, a in enumerate((0.10, 0.07, 0.04)):  # soft shadow
             sh = QPainterPath()
             sh.addRoundedRect(local.adjusted(-6 - i * 6, -2 - i * 4, 6 + i * 6, 12 + i * 8), 24 + i * 6, 24 + i * 6)
             p.fillPath(sh, QColor(0, 0, 0, int(255 * a)))
@@ -225,7 +226,7 @@ class FullscreenView(QWidget):
         self.cover_card = card
 
     def _line_pixmap(self, i: int, text: str, hh: float, width: float) -> QPixmap:
-        """Строка текста белым цветом — картинкой, с запасом под увеличение текущей строки."""
+        """A lyrics line as a white image, with room for the enlarged current line."""
         pm = self.line_pm.get(i)
         if pm is None:
             dpr = self.devicePixelRatioF()
@@ -244,7 +245,7 @@ class FullscreenView(QWidget):
         return pm
 
     def _layout(self):
-        """Строки текста с переносами: [(y, высота, текст)] в колонке текста."""
+        """Wrapped lyrics lines: [(y, height, text)] in the lyrics column."""
         if self.layout_cache is not None:
             return self.layout_cache
         _, lx0, lx1 = self._metrics()
@@ -279,24 +280,24 @@ class FullscreenView(QWidget):
         frac = self.cur_pos() / self.state.duration if self.state.duration > 0 else 0
         return -anchor + frac * total
 
-    # ───────────── цикл ─────────────
+    # ───────────── loop ─────────────
     def tick(self):
         now = time.monotonic()
         dt = min(0.1, now - self._last_tick)
         self._last_tick = now
         self.fade = min(1.0, self.fade + dt / 0.35)
         target = self._target()
-        adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
-        # мягче, чем в виджете: строки крупные и едут дальше
+        adt = min(dt, 1 / 30)  # after the timer has slept, the first step must not be a jump
+        # softer than in the widget: the lines are large and travel farther
         self.scroll, self.scroll_v = spring_step(self.scroll, self.scroll_v, target, adt, 38.0)
         if abs(target - self.scroll) < 0.05 and abs(self.scroll_v) < 0.5:
             self.scroll, self.scroll_v = target, 0.0
         moving = step_emphasis(self.emph, self.current_line(), adt, 0.5)
         animating = self.fade < 1.0 or moving or abs(target - self.scroll) > 0.05 or self.press
         if now - self.last_move > 3.0 and self.cursor().shape() != Qt.BlankCursor and not self.press:
-            self.setCursor(Qt.BlankCursor)  # мышь не трогают — прячем курсор и кнопку «закрыть»
+            self.setCursor(Qt.BlankCursor)  # the mouse is idle: hide the cursor and the close button
         interval = 16
-        if not animating:  # спим до смены строки (но не дольше 100 мс)
+        if not animating:  # sleep until the next line (but no longer than 100 ms)
             interval = 100
             cur = self.current_line()
             if self.state.playing and self.lyrics.status == "synced" and cur + 1 < len(self.lyrics.lines):
@@ -304,19 +305,19 @@ class FullscreenView(QWidget):
                 interval = min(100, max(16, int((self.lyrics.lines[cur + 1][0] - pos) * 1000)))
         self.timer.setInterval(interval)
         if animating and self.fade >= 1.0 and not self.idle and now - self._last_full < 0.25:
-            _, lx0, lx1 = self._metrics()  # во время прокрутки перерисовываем только колонку текста
+            _, lx0, lx1 = self._metrics()  # while scrolling, repaint only the lyrics column
             self.update(QRect(int(lx0) - 20, 0, int(lx1 - lx0) + 80, self.height()))
         else:
             self._last_full = now
             self.update()
 
-    # ───────────── рисование ─────────────
+    # ───────────── painting ─────────────
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
         if self.bg_full is None or self.bg_full.deviceIndependentSize().toSize() != self.size():
             self._compose()
-        p.drawPixmap(0, 0, self.bg_dark if self.idle else self.bg_full)  # фон — готовой картинкой
+        p.drawPixmap(0, 0, self.bg_dark if self.idle else self.bg_full)  # prerendered background
 
         p.setOpacity(self.fade)
         if self.idle:
@@ -356,14 +357,14 @@ class FullscreenView(QWidget):
     def _paint_left(self, p: QPainter):
         st = self.state
         cover, _, _ = self._metrics()
-        if self.cover_card is not None:  # обложка с тенью — готовой картинкой
+        if self.cover_card is not None:  # prerendered cover with a shadow
             p.drawPixmap(QPointF(cover.left() - 40, cover.top() - 40), self.cover_card)
 
         tw = cover.width()
         p.setFont(self.f["title"])
         p.setPen(WHITE)
         p.drawText(QRectF(cover.left(), cover.bottom() + 22, tw, 40), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetricsF(self.f["title"]).elidedText(st.title or "Без названия", Qt.ElideRight, tw))
+                   QFontMetricsF(self.f["title"]).elidedText(st.title or tr("Untitled"), Qt.ElideRight, tw))
         p.setFont(self.f["artist"])
         p.setPen(_white(0.62))
         p.drawText(QRectF(cover.left(), cover.bottom() + 60, tw, 30), Qt.AlignLeft | Qt.AlignVCenter,
@@ -409,13 +410,13 @@ class FullscreenView(QWidget):
     def _paint_lyrics(self, p: QPainter):
         _, lx0, lx1 = self._metrics()
         h = self.height()
-        status = {"loading": "Ищу текст…", "none": "Текст не найден", "error": "Не удалось загрузить текст",
-                  "instrumental": "Инструментал ♪"}.get(self.lyrics.status)
+        status = {"loading": tr("Searching for lyrics…"), "none": tr("Lyrics not found"),
+                  "error": tr("Could not load lyrics"), "instrumental": tr("Instrumental ♪")}.get(self.lyrics.status)
         lay = self._layout()
         if status or not lay:
             p.setFont(self.f["status"])
             p.setPen(_white(0.45))
-            p.drawText(QRectF(lx0, 0, lx1 - lx0, h), Qt.AlignLeft | Qt.AlignVCenter, status or "Текст не найден")
+            p.drawText(QRectF(lx0, 0, lx1 - lx0, h), Qt.AlignLeft | Qt.AlignVCenter, status or tr("Lyrics not found"))
             return
         synced = self.lyrics.status == "synced"
         width = (lx1 - lx0) / 1.045
@@ -427,16 +428,16 @@ class FullscreenView(QWidget):
             if dy > h + 10:
                 break
             cy = dy + hh / 2
-            edge = min(1.0, max(0.0, cy / (h * 0.16)), max(0.0, (h - cy) / (h * 0.2)))  # затухание у краёв
+            edge = min(1.0, max(0.0, cy / (h * 0.16)), max(0.0, (h - cy) / (h * 0.2)))  # fade at the edges
             e = smooth(self.emph.get(i, 0.0)) if synced else 0.0
             if synced:
                 rest = 0.55 if self.hover == ("line", i) else 0.32
-                a = rest + (1.0 - rest) * e     # яркость плавно растёт к текущей строке
+                a = rest + (1.0 - rest) * e     # brightness grows smoothly towards the current line
             else:
                 a = 0.8
             if a * edge <= 0.003:
                 continue
-            # строка — готовая картинка (нарисована в 1.045 раза крупнее); текущая чуть больше остальных
+            # the line is a prerendered image (drawn 1.045 times larger); the current one is slightly bigger
             pm = self._line_pixmap(i, text, hh, width)
             s = (1 + 0.045 * e) / 1.045
             size = pm.deviceIndependentSize()
@@ -450,10 +451,9 @@ class FullscreenView(QWidget):
         p.setFont(self.f["clock"])
         p.setPen(WHITE)
         p.drawText(QRectF(0, h * 0.22, w, h * 0.24), Qt.AlignHCenter | Qt.AlignBottom, time.strftime("%H:%M"))
-        from .widgets.now_playing import ru_date
         p.setFont(self.f["date"])
         p.setPen(_white(0.6))
-        p.drawText(QRectF(0, h * 0.47, w, h * 0.06), Qt.AlignCenter, ru_date())
+        p.drawText(QRectF(0, h * 0.47, w, h * 0.06), Qt.AlignCenter, format_date())
         wd = self.weather
         if wd:
             temp = fmt_temp(wd["temp"])
@@ -469,11 +469,12 @@ class FullscreenView(QWidget):
         if lt:
             p.setFont(self.f["time"])
             p.setPen(_white(0.45))
-            txt = f"Недавно играло: {lt.get('title', '')} — {lt.get('artist', '')}"
+            txt = tr("Recently played: {title} — {artist}").format(title=lt.get("title", ""),
+                                                                   artist=lt.get("artist", ""))
             p.drawText(QRectF(0, h * 0.72, w, 30), Qt.AlignCenter,
                        QFontMetricsF(self.f["time"]).elidedText(txt, Qt.ElideRight, w * 0.6))
 
-    # ───────────── мышь и клавиши ─────────────
+    # ───────────── mouse and keys ─────────────
     def _hit(self, pt: QPointF):
         if self._close_rect().contains(pt):
             return "close"
@@ -518,7 +519,7 @@ class FullscreenView(QWidget):
                 sec = min(1.0, max(0.0, (e.position().x() - bar.left()) / bar.width())) * self.state.duration
                 self.base_pos, self.base_t = sec, time.monotonic()
                 self.m.command("seek", sec)
-        elif isinstance(t, tuple):  # клик по строке — перемотать к ней
+        elif isinstance(t, tuple):  # click on a line: seek to it
             sec = self.lyrics.lines[t[1]][0]
             if sec is not None and self.state.seek_enabled:
                 sec = max(0.0, sec - self.cfg.get("lyrics_offset_ms", 0) / 1000.0)

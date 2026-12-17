@@ -1,5 +1,5 @@
-# Сборка LyricsWidget.exe (PyInstaller, папкой — быстрее запуск и меньше ложных тревог антивирусов).
-# Запуск: build.ps1 в корне проекта.
+# Builds LyricsWidget.exe (PyInstaller, one-folder: faster start and fewer antivirus false positives).
+# Run build.ps1 in the project root.
 import os
 import re
 
@@ -12,7 +12,7 @@ _src = open(os.path.join(ROOT, "lw", "common.py"), encoding="utf-8").read()
 VERSION = re.search(r'VERSION = "([\d.]+)"', _src).group(1)
 _nums = tuple(int(x) for x in (VERSION.split(".") + ["0", "0", "0"])[:4])
 
-# pywinrt — пакет-пространство имён с расширениями .pyd: забираем целиком
+# pywinrt is a namespace package with .pyd extensions: collect all of it
 datas, binaries, hidden = [], [], []
 for pkg in ("winrt",):
     d, b, h = collect_all(pkg)
@@ -35,15 +35,15 @@ pyz = PYZ(a.pure)
 version = VSVersionInfo(
     ffi=FixedFileInfo(filevers=_nums, prodvers=_nums),
     kids=[
-        StringFileInfo([StringTable("041904B0", [
-            StringStruct("FileDescription", "LyricsWidget — сейчас играет и текст песен"),
+        StringFileInfo([StringTable("040904B0", [
+            StringStruct("FileDescription", "LyricsWidget: now playing with synced lyrics"),
             StringStruct("ProductName", "LyricsWidget"),
             StringStruct("FileVersion", VERSION),
             StringStruct("ProductVersion", VERSION),
             StringStruct("InternalName", "LyricsWidget"),
             StringStruct("OriginalFilename", "LyricsWidget.exe"),
         ])]),
-        VarFileInfo([VarStruct("Translation", [0x0419, 1200])]),
+        VarFileInfo([VarStruct("Translation", [0x0409, 1200])]),
     ],
 )
 

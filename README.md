@@ -1,179 +1,192 @@
 # LyricsWidget
 
-Виджет «сейчас играет» для рабочего стола Windows: обложка, название, прогресс и кнопки
-управления, а по клику — **синхронизированный текст песни**, даже для треков, у которых в
-самом плеере текста нет.
+A desktop widget for Windows that shows what is playing and displays time-synced lyrics, even for
+tracks that have no lyrics in the player itself.
 
-*A “now playing” desktop widget for Windows with time-synced lyrics (from LRCLIB) for any
-player shown in the Windows media flyout. UI is in Russian.*
-
-<p align="center">
-  <img src="assets/screenshots/player.png" width="420" alt="Плеер">
-  <img src="assets/screenshots/lyrics.png" width="420" alt="Текст песни">
-</p>
-
-## Возможности
-
-- **Любой плеер.** Трек берётся из системных медиа-контролов Windows — Spotify, Яндекс Музыка,
-  YouTube и другие сайты в браузере, любой плеер, который виден во всплывашке громкости.
-- **Синхронизированный текст** с [lrclib.net](https://lrclib.net) — открытой базы текстов.
-  Текущая строка подсвечивается, текст плавно прокручивается; тексты кешируются на диске.
-- **На рабочем столе или поверх окон** — по умолчанию виджет живёт на рабочем столе под
-  окнами (и не пропадает по Win+D), а одним переключателем встаёт поверх всех окон.
-- **Компактный режим** — виджет сворачивается в маленькую полупрозрачную полоску и
-  раскрывается при наведении курсора или по клику.
-- **Во весь экран** — размытая обложка на фоне, большая обложка с кнопками и крупный текст;
-  клик по строке перематывает песню к ней.
-- **Когда музыка не играет** — часы, дата, погода и последняя песня с кнопкой «играть».
-- **Обложки в высоком качестве** — Windows отдаёт их маленькими, поэтому виджет находит ту же
-  обложку в iTunes / Deezer (только если она совпадает с картинкой из плеера).
-- **Мелкие детали в углу плеера** — погода и заряд подключённых Bluetooth-наушников;
-  в компактной полоске, пока играет музыка, «танцует» маленький эквалайзер.
-- **Режим редактирования** — размер мышью за уголок (отдельно для «рабочего стола» и
-  «поверх окон»), цвета, скругление, прозрачность, шрифт.
-- **Несколько виджетов**, автозапуск вместе с Windows, ярлыки, значок в трее.
+![Platform: Windows 10 and 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)
+![Qt: PySide6](https://img.shields.io/badge/Qt-PySide6-41CD52)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <p align="center">
-  <img src="assets/screenshots/fullscreen.png" width="860" alt="Полноэкранный режим">
+  <img src="assets/screenshots/player.png" width="420" alt="Player card with cover art, progress bar and playback buttons">
+  <img src="assets/screenshots/lyrics.png" width="420" alt="Time-synced lyrics with the current line highlighted">
+</p>
+
+## Contents
+
+- [Features](#features)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Settings](#settings)
+- [Device Battery widget](#device-battery-widget)
+- [Privacy](#privacy)
+- [Troubleshooting](#troubleshooting)
+- [Uninstalling](#uninstalling)
+- [Development](#development)
+- [License](#license)
+
+## Features
+
+- **Works with any player.** Tracks come from the Windows system media controls: Spotify, YouTube and
+  other sites in a browser, and any other player that appears in the Windows volume flyout.
+- **Synced lyrics** from [LRCLIB](https://lrclib.net), an open lyrics database. The current line is
+  highlighted, the text scrolls smoothly, and lyrics are cached on disk.
+- **Correct lyrics under your control.** Choose another version from LRCLIB or edit the text and
+  timing yourself.
+- **On the desktop or on top of windows.** By default the widget stays on the desktop below other
+  windows and remains visible after Win+D.
+- **Compact mode.** The widget collapses into a small translucent bar and expands on hover or click.
+- **Full-screen mode** with a blurred cover in the background. Click a line to seek to it.
+- **Idle screen** with a clock, the date, the weather and the last played track.
+- **High-quality cover art** from iTunes and Deezer, used only when it matches the player's image.
+- **Customizable.** Size, colors, corner radius, opacity and font can be edited directly on screen.
+- **English and Russian interface**, selected automatically from the Windows language.
+
+<p align="center">
+  <img src="assets/screenshots/fullscreen.png" width="860" alt="Full-screen mode with large synced lyrics">
 </p>
 <p align="center">
-  <img src="assets/screenshots/idle.png" width="420" alt="Когда музыка не играет">
-  <img src="assets/screenshots/compact.png" width="420" alt="Компактная полоска">
+  <img src="assets/screenshots/idle.png" width="420" alt="Idle screen with a clock, weather and the last played track">
+  <img src="assets/screenshots/compact.png" width="420" alt="Compact bar">
 </p>
 
-## Виджет «Заряд устройств»
+## Installation
 
-Ещё один виджет в духе виджета заряда iOS: зелёные кольца с иконками и процентами
-(красные при 20 % и меньше, молния — заряжается). Добавляется в настройках: «Виджеты» → «+» →
-«Заряд устройств». Два вида: «в ряд с процентами» и «квадрат 2×2».
+Windows 10 or 11 is required. An internet connection is needed for lyrics, cover art and weather.
 
-- **Этот ноутбук** — заряд и молния, когда он от сети.
-- **Беспроводные наушники** — левый, правый и кейс отдельно (у накладных — один заряд).
-  Windows так не умеет, поэтому виджет ловит Bluetooth-сообщения, которые наушники сами
-  рассылают для телефона: наушники должны быть рядом, вынуты из кейса или с открытой крышкой.
-  Понимает **AirPods и Beats** (как AirPodsDesktop и MagicPods; точность 10 %) и наушники с
-  **Google Fast Pair** — большинство моделей, дружащих с Android: Sony, JBL, Pixel Buds,
-  Jabra, Bose, Nothing, OnePlus, Xiaomi и др. (если модель сообщает заряд в этих сообщениях).
-- **Другие Bluetooth-устройства**, заряд которых знает Windows (любые наушники, мыши,
-  клавиатуры) — пока они подключены; у наушников это общий заряд.
+### Prebuilt application
 
-Заряд мышей с USB-приёмником Windows обычно не знает (его видит только программа
-производителя), поэтому такие мыши не показываются.
+1. Download `LyricsWidget-<version>-win64.zip` from the [Releases](../../releases) page and extract the
+   `LyricsWidget` folder, for example to `%LOCALAPPDATA%\Programs`.
+2. Run `LyricsWidget.exe`. Python is not required. On the first run the application enables starting
+   with Windows and creates shortcuts in the Start menu and on the desktop.
 
-## Установка
+The executable is not code-signed, so Windows SmartScreen may show a warning. To continue, select
+**More info** → **Run anyway**.
 
-Нужна Windows 10 или 11 и интернет (для текстов песен и погоды).
+To update, exit the widget (right-click → **Exit**) and replace the folder with the new version.
+Settings are stored separately and are preserved.
 
-### Готовая программа (.exe)
+> [!NOTE]
+> Version 2.4 and earlier releases have a Russian interface only. Until the next release, run the
+> widget from source to use it in English.
 
-1. Возьми архив `LyricsWidget-<версия>-win64.zip` (≈40 МБ) и распакуй папку `LyricsWidget`
-   в удобное место — например, в `%LOCALAPPDATA%\Programs` (вставь это в адресную строку
-   Проводника).
-2. Запусти `LyricsWidget.exe`. Python не нужен. При первом запуске программа сама включит
-   автозапуск вместе с Windows и создаст ярлыки в «Пуске» и на рабочем столе.
-3. Если Windows покажет «Система Windows защитила ваш компьютер» — нажми «Подробнее» →
-   «Выполнить в любом случае»: программа не подписана сертификатом, поэтому так бывает
-   у любых небольших программ.
+### From source
 
-Обновление — закрой виджет (правая кнопка → «Выход») и замени папку новой; настройки
-хранятся отдельно и сохранятся.
+1. Clone the repository or download it with **Code** → **Download ZIP**.
+2. Run `Start.bat`. On the first run it finds Python 3.10 or newer (or installs it with winget when
+   available), creates a `.venv` environment, and installs the dependencies.
 
-### Из исходников (Python)
+Use the same `Start.bat` or the created shortcuts for later launches. If the widget is already running,
+launching it again opens the settings.
 
-1. Скачай проект: зелёная кнопка **Code → Download ZIP** и распакуй в удобную папку,
-   например в «Документы» (или `git clone`).
-2. Дважды щёлкни **`Start.bat`**.
-   - В первый раз он сам найдёт Python 3.10+ (если его нет и есть winget — поставит,
-     иначе откроет страницу загрузки python.org), создаст окружение `.venv` и поставит
-     зависимости. Это занимает минуту-две.
-   - После первого запуска виджет сам включит автозапуск вместе с Windows и создаст ярлыки
-     «LyricsWidget» в «Пуске» и на рабочем столе.
-3. Дальше запускай из ярлыка или тем же `Start.bat`. Если виджет уже работает, повторный
-   запуск откроет настройки.
+## Usage
 
-Если Windows показывает предупреждение SmartScreen при запуске `Start.bat` — нажми
-«Подробнее» → «Выполнить в любом случае» (файл не подписан, это обычный скрипт).
-
-## Управление
-
-| Действие | Что делает |
+| Action | Result |
 |---|---|
-| Клик по карточке или по ноте в углу | плеер ↔ текст песни |
-| Кнопка ⛶ на обложке (при наведении) или двойной клик по обложке | во весь экран |
-| Перетащить | сдвинуть виджет (позиция запоминается, за край экрана не уходит) |
-| Клик по полоске прогресса | перемотка (если плеер её поддерживает) |
-| Колёсико в режиме текста | пролистать, через пару секунд вернётся к текущей строке |
-| Правая кнопка | меню: поверх всех окон, компактный режим, размер, сдвиг текста, редактирование, настройки |
-| Клик по ноте в трее | окно настроек |
+| Click the card or the note in its corner | Switch between the player and the lyrics |
+| ⛶ button on the cover (shown on hover) or double-click the cover | Full-screen mode |
+| Drag the widget | Move it; the position is remembered |
+| Click the progress bar | Seek, if the player supports it |
+| Mouse wheel over the lyrics | Scroll; the view returns to the current line after a few seconds |
+| Right-click | Menu: always on top, compact mode, size, lyrics offset, editing, settings |
+| Click the note in the system tray | Open the settings |
 
-**Во весь экран:** клик по строке — перемотка к ней, пробел — пауза, ← / → — предыдущий /
-следующий трек, Esc или × — выход. Пока открыт полный экран, виджеты в углу спрятаны.
+**Full-screen mode:** click a line to seek to it, <kbd>Space</kbd> to pause, <kbd>←</kbd> and
+<kbd>→</kbd> for the previous and next track, <kbd>Esc</kbd> to exit.
 
-**Режим редактирования** (правая кнопка → «✎ Редактировать…»): тяни виджет мышью или за
-уголок ↘, рядом появится панель с цветами и размерами. «Готово» или Esc — выйти.
+**Edit mode:** right-click → **Edit…**, then drag the widget or pull its ↘ corner. A panel with colors
+and sizes opens next to it. Select **Done** or press <kbd>Esc</kbd> to finish.
 
-## Настройки
+## Settings
 
 <p align="center">
-  <img src="assets/screenshots/settings.png" width="640" alt="Настройки">
+  <img src="assets/screenshots/settings.png" width="640" alt="Settings window">
 </p>
 
-Клик по ноте в трее. Все изменения применяются сразу.
+Changes are applied immediately.
 
-- **Запуск** — автозапуск вместе с Windows и ярлыки.
-- **Плеер** — какой плеер показывать, если музыка играет в нескольких сразу.
-- **Погода** — город (поиск по названию). Пока город не выбран, погода не показывается.
-- **Тексты песен** — кеш и его ограничение (по умолчанию 20 МБ; когда кеш больше, удаляются
-  тексты песен, которые дольше всех не играли).
-- **Виджеты** — «+» добавляет ещё один; у каждого вкладки «Основное», «Вид»,
-  «Компактный режим», «Текст песни».
+| Section | Contents |
+|---|---|
+| Language and startup | Interface language, starting with Windows, shortcuts |
+| Player | Preferred player when several are active, high-quality covers |
+| Weather | City. The weather is not shown until a city is selected |
+| Lyrics | Lyrics cache and its size limit (20 MB by default) |
+| Widgets | Add, configure and remove widgets. Each one has its own appearance and behavior |
 
-Если текст отстаёт или спешит — «Текст песни» → «Сдвиг текста» (или правая кнопка → «Сдвиг текста»).
+## Device Battery widget
 
-## Данные и приватность
+A second widget shows battery levels as rings, in the style of the iOS battery widget. To add it, open
+the settings and select **+** next to **Widgets**, then **Device Battery**. Two layouts are available:
+a row with percentages and a 2×2 square.
 
-- Аккаунты и ключи не нужны. В сеть уходят только запросы к **lrclib.net** (название и
-  исполнитель трека — чтобы найти текст), к **itunes.apple.com** и **deezer.com** (название и
-  исполнитель — чтобы найти обложку в высоком качестве; выключается в «Плеер») и к
-  **open-meteo.com** (координаты выбранного тобой города — для погоды). Местоположение
-  автоматически не определяется.
-- Заряд наушников виджет берёт у самой Windows (то же, что в «Параметры → Bluetooth»), никуда
-  его не отправляет. Показывается только для подключённых наушников, которые сообщают заряд.
-- Виджет «Заряд устройств» с включёнными наушниками слушает Bluetooth-эфир (только сообщения
-  наушников о заряде; ничего не отправляет и не сохраняет).
-- Всё хранится в `%APPDATA%\LyricsWidget`: настройки (`config.json`), кеш текстов и обложек,
-  лог, последняя игравшая песня и её обложка. Ссылка на папку есть в настройках.
+- **This laptop:** battery level and charging state.
+- **Wireless headphones:** separate levels for the left earbud, right earbud and case; a single level
+  for over-ear models. Windows does not provide this, so the widget reads the Bluetooth messages that
+  headphones broadcast for phones. The headphones must be nearby and either out of the case or in a
+  case with the lid open. Supported formats are Apple (AirPods and Beats, in 10% steps) and Google Fast
+  Pair (many Sony, JBL, Pixel Buds, Jabra, Bose, Nothing, OnePlus and Xiaomi models).
+- **Other Bluetooth devices** whose battery level is known to Windows, while they are connected.
 
-## Если что-то не работает
+Mice with a USB receiver usually report their battery level only to the manufacturer's software, so
+they are not shown.
 
-- Закрой виджет (правая кнопка → «Выход») и запусти **`debug.bat`** — в консоли будет видна
-  ошибка. Лог ещё пишется в `%APPDATA%\LyricsWidget\log.txt`.
-- «Ничего не играет», хотя музыка идёт — проверь, что плеер виден во всплывашке громкости
-  Windows (через неё виджет и узнаёт о треке).
-- **Текст не от той песни или с ошибками** — правая кнопка → «Текст песни» →
-  «Другой вариант текста…»: список всех вариантов с lrclib.net с первыми строками, выбранный
-  запоминается для этой песни. Или «Редактировать вручную…» — текст откроется в Блокноте
-  (строки вида `[00:16.00] слова`), после сохранения виджет сразу покажет твой вариант.
-  «Вернуть автоматический» — отменить выбор.
-- «Текст не найден» — значит, в lrclib.net для этой песни текста нет. Можно написать его
-  самому через «Редактировать вручную…» или добавить в lrclib.net — тогда он появится у всех.
-- Кнопка ▶ на экране «ничего не играет» умеет запускать только Spotify.
+## Privacy
 
-## Удаление
+No account or API key is needed, and the widget collects no analytics. It contacts only these services:
 
-В настройках выключи «Запускать вместе с Windows» и нажми «Убрать» у ярлыков, закрой виджет,
-удали папку проекта и `%APPDATA%\LyricsWidget`.
+| Service | Data sent | Purpose |
+|---|---|---|
+| lrclib.net | Track title, artist, album and duration | Lyrics |
+| itunes.apple.com, deezer.com | Track title and artist | High-quality covers (can be turned off) |
+| open-meteo.com | City name during a search, then its coordinates | Weather |
 
-## Для разработчиков
+The location is never detected automatically. Battery data is read locally and is not sent or stored.
 
-Python + PySide6 (Qt), трек — через Windows SMTC (pywinrt), всё рисуется вручную. Код — в
-пакете `lw/`, точка входа — `widget.py`. Устройство проекта, флаги для снимков без плеера
-(`--demo`, `--screenshot`, …) и как проверять внешний вид — в [DEVELOPMENT.md](DEVELOPMENT.md).
+Settings, caches, the log and the last played track are stored in `%APPDATA%\LyricsWidget`.
 
-Собрать `.exe`: запусти один раз `Start.bat` (создаст окружение), затем
-`powershell -ExecutionPolicy Bypass -File build.ps1` — получится `dist\LyricsWidget\`
-(папка с `LyricsWidget.exe`) и архив `dist\LyricsWidget-<версия>-win64.zip`. Сборка — PyInstaller
-по `packaging\LyricsWidget.spec`, версия берётся из `lw/common.py`.
+## Troubleshooting
 
-Спасибо [LRCLIB](https://lrclib.net) за открытую базу текстов и [Open-Meteo](https://open-meteo.com)
-за бесплатную погоду.
+- **The widget does not start or behaves unexpectedly.** Check `%APPDATA%\LyricsWidget\log.txt`. When
+  running from source, exit the widget and start `debug.bat` to see errors in a console.
+- **"Nothing is playing" while music is on.** Make sure the player appears in the Windows volume
+  flyout; the widget gets its tracks from there.
+- **The lyrics are wrong.** Right-click → **Lyrics** → **Choose another version…** lists every version
+  on LRCLIB with its first lines. **Edit manually…** opens the text in Notepad as lines such as
+  `[00:16.00] text`, and the widget updates when the file is saved. **Restore automatic choice** undoes
+  both.
+- **No lyrics were found.** LRCLIB has no lyrics for this track. Add them manually, or contribute them
+  to LRCLIB so that everyone can use them.
+- **The ▶ button on the idle screen does nothing.** It can launch Spotify only.
+
+## Uninstalling
+
+1. In the settings, turn off **Start with Windows** and remove the shortcuts.
+2. Exit the widget.
+3. Delete the application folder and `%APPDATA%\LyricsWidget`.
+
+## Development
+
+LyricsWidget is written in Python with PySide6 (Qt). Media sessions are read through the Windows SMTC
+API (pywinrt), and the interface is drawn in code. The architecture, command-line flags and design
+decisions are described in [DEVELOPMENT.md](DEVELOPMENT.md); changes are listed in
+[CHANGELOG.md](CHANGELOG.md).
+
+Run the checks. Widget windows appear on the screen for a few seconds:
+
+```powershell
+.venv\Scripts\python.exe tests\run_all.py
+```
+
+Build the executable and a ZIP archive in `dist`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+## License
+
+Released under the [MIT License](LICENSE). Lyrics are provided by [LRCLIB](https://lrclib.net) and
+weather data by [Open-Meteo](https://open-meteo.com). Lyrics and cover art belong to their respective
+owners.

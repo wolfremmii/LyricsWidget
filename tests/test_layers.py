@@ -1,4 +1,4 @@
-"""Слой «рабочий стол / поверх окон», компактный режим, размер, окно настроек (живой Manager, readonly)."""
+"""Layer (desktop / on top of windows), compact mode, size, settings window (live Manager, readonly)."""
 import ctypes
 from ctypes import wintypes
 
@@ -45,46 +45,46 @@ def s_desktop():
     win.raise_()
     u32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x13)
     zi, zo, zp = z_index(hwnd), z_index(int(other.winId())), z_index(progman)
-    check("рабочий стол: под обычным окном даже после поднятия", zi > zo, f"({zi} / {zo})")
-    check("рабочий стол: над самим рабочим столом", zp == -1 or zi < zp)
+    check("desktop: below a regular window even after being raised", zi > zo, f"({zi} / {zo})")
+    check("desktop: above the desktop itself", zp == -1 or zi < zp)
     m.set_value(w0["id"], "layer", "top")
 
 
 def s_top():
     other.raise_()
-    check("поверх окон: TOPMOST", topmost(int(win.winId())))
+    check("on top of windows: TOPMOST", topmost(int(win.winId())))
     m.set_value(w0["id"], "layer", "desktop")
 
 
 def s_compact():
-    check("снова рабочий стол: не TOPMOST", not topmost(int(win.winId())))
+    check("desktop again: not TOPMOST", not topmost(int(win.winId())))
     m.set_value(w0["id"], "compact", True)
 
 
 def s_hover():
     g = win.geometry()
-    check("компактный: полоска", g.height() < 80, f"{g.width()}×{g.height()}")
+    check("compact: bar", g.height() < 80, f"{g.width()}×{g.height()}")
     QCursor.setPos(g.center())
     app.sendEvent(win, QEnterEvent(win.rect().center(), g.center(), g.center()))
 
 
 def s_expanded():
     g = win.geometry()
-    check("наведение разворачивает", g.height() > 150)
-    check("карточка там же, где была", g == win.card_rect())
+    check("expands on hover", g.height() > 150)
+    check("the card is where it was", g == win.card_rect())
     QCursor.setPos(g.left() - 300, g.bottom() + 300)
     app.sendEvent(win, QEvent(QEvent.Leave))
 
 
 def s_collapsed():
-    check("ушёл курсор — свернулся", win.geometry().height() < 80)
+    check("collapses when the cursor leaves", win.geometry().height() < 80)
     m.set_value(w0["id"], "compact", False)
     before = win.geometry().width()
     m.set_value(w0["id"], "size", 0.6)
-    check("размер 60 % применился сразу", abs(win.geometry().width() - before * 0.6) <= 2)
+    check("60% size is applied at once", abs(win.geometry().width() - before * 0.6) <= 2)
     m.set_value(w0["id"], "size", 1.0)
     m.open_settings()
-    check("окно настроек открылось", m.settings.isVisible())
+    check("settings window opens", m.settings.isVisible())
 
 
 run_steps(app, [(s_desktop, 1200), (s_top, 500), (s_compact, 400), (s_hover, 500), (s_expanded, 400),

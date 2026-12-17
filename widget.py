@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""LyricsWidget — карточка «сейчас играет» для Windows с синхронизированным текстом песни.
+"""LyricsWidget: a "now playing" card for Windows with synchronized song lyrics.
 
-Точка входа. Сам код лежит в пакете lw/ (см. DEVELOPMENT.md).
-Обычный запуск — Start.bat. С консолью (видны ошибки) — debug.bat.
+Entry point. The code itself is in the lw/ package (see DEVELOPMENT.md).
+Normal start: Start.bat. With a console that shows errors: debug.bat.
 """
 import os
 import sys

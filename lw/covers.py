@@ -1,12 +1,12 @@
-"""Обложки в высоком качестве.
+"""High-quality cover art.
 
-Windows отдаёт плееру обложку размером 300×300 (у Spotify ещё и с логотипом — сама картинка
-234×234), на весь экран это мыльно. Ищем ту же обложку в открытых каталогах без ключей —
-iTunes Search API (до 1200×1200) и Deezer (1000×1000) — и берём только ту, что похожа на
-картинку из Windows (сравнение уменьшенных копий 12×12). Не нашлось похожей — остаётся
-обычная. Найденные хранятся на диске (своя папка, своё ограничение по размеру).
+Windows gives the player a 300×300 cover (Spotify also adds its logo, so the picture itself is
+234×234), which looks blurry in full screen. The same cover is looked up in open catalogs that need no
+key, iTunes Search API (up to 1200×1200) and Deezer (1000×1000), and used only if it resembles the
+picture from Windows (12×12 thumbnails are compared). If nothing similar is found, the regular cover
+stays. Covers are stored on disk (in a separate folder with its own size limit).
 
-Функции работают с QImage (не QPixmap) — их можно вызывать из фонового потока.
+The functions work with QImage (not QPixmap), so they can be called from a background thread.
 """
 from __future__ import annotations
 
@@ -29,9 +29,9 @@ from .lyrics import clean_title, first_artist
 COVER_DIR = os.path.join(DATA_DIR, "covers")
 USER_AGENT = f"LyricsWidget/{VERSION}"
 LIMIT_MB = 40
-RETRY_SEC = 7 * 86400        # «не нашли» перепроверяем раз в неделю
-# средняя разница цветов уменьшенных копий (0…255). Замер: та же обложка ≈1, чужие и другие издания
-# того же альбома — 40…60
+RETRY_SEC = 7 * 86400        # "not found" is checked again once a week
+# mean color difference of the thumbnails (0…255). Measured: the same cover ≈1, other covers and other
+# editions of the same album 40…60
 MAX_DIST = 20.0
 _lock = threading.Lock()
 
@@ -70,7 +70,7 @@ def distance(a: list, b: list) -> float:
 
 
 def _candidates(artist: str, title: str) -> list:
-    """[(маленькая картинка, большая картинка)] из iTunes и Deezer."""
+    """[(small image, large image)] from iTunes and Deezer."""
     out = []
     try:
         q = urllib.parse.urlencode({"term": f"{first_artist(artist)} {clean_title(title)}", "entity": "song",
@@ -104,12 +104,12 @@ def _path(artist: str, title: str) -> str:
 
 
 def find_hires(artist: str, title: str, thumb: bytes | None) -> bytes | None:
-    """Обложка в высоком качестве для трека или None. thumb — картинка из Windows (для сверки)."""
+    """High-quality cover for the track or None. thumb is the picture from Windows (for comparison)."""
     if not title:
         return None
     os.makedirs(COVER_DIR, exist_ok=True)
     base = _path(artist, title)
-    try:  # кеш
+    try:  # cache
         with open(base + ".jpg", "rb") as f:
             data = f.read()
         os.utime(base + ".jpg", None)
@@ -129,7 +129,7 @@ def find_hires(artist: str, title: str, thumb: bytes | None) -> bytes | None:
             ref = signature(crop_spotify_thumb(img))
     best, best_d = None, None
     for small_url, big_url in _candidates(artist, title)[:6]:
-        if ref is None:  # не с чем сверять — берём первую совпавшую по названию и исполнителю
+        if ref is None:  # nothing to compare with: take the first match by title and artist
             best = big_url
             break
         try:

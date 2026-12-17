@@ -1,9 +1,9 @@
-"""Общая основа виджетов: слой (рабочий стол / поверх окон), масштаб (свой для каждого слоя),
-перетаскивание, режим редактирования (рамка + уголок для размера), меню.
+"""Common widget base: layer (desktop / on top of windows), scale (separate for each layer),
+dragging, edit mode (a frame and a corner for resizing), menu.
 
-Чтобы добавить новый тип виджета: унаследоваться от BaseWidget, задать TYPE, TITLE,
-DEFAULTS, FIELDS (поля для окна настроек), EDIT_KEYS (что показывать на панели
-редактирования), BASE_W/BASE_H и зарегистрировать класс в lw/widgets/__init__.py.
+To add a new widget type: subclass BaseWidget, set TYPE, TITLE,
+DEFAULTS, FIELDS (fields for the settings window), EDIT_KEYS (what the edit panel
+shows), BASE_W/BASE_H, and register the class in lw/widgets/__init__.py.
 """
 from __future__ import annotations
 
@@ -16,12 +16,13 @@ from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPa
 from PySide6.QtWidgets import QMenu, QWidget
 
 from ..common import APP_NAME
+from ..i18n import tr, tr_field
 
 IS_WIN = sys.platform == "win32"
 WM_WINDOWPOSCHANGING = 0x0046
 SWP_NOZORDER = 0x0004
 HWND_BOTTOM = 1
-GRIP = 22.0          # размер зоны «уголка» в базовых координатах
+GRIP = 22.0          # size of the corner grip area in base coordinates
 MIN_SIZE, MAX_SIZE = 0.5, 2.0
 
 
@@ -31,33 +32,33 @@ class _WINDOWPOS(ctypes.Structure):
                 ("flags", ctypes.c_uint)]
 
 
-# общие для всех типов настройки
+# settings shared by all types
 COMMON_DEFAULTS = {
     "name": "",
     "enabled": True,
-    "x": None, "y": None,      # левый верхний угол полной карточки (логические пиксели)
-    "size": 1.0,               # размер на рабочем столе; 1.0 = стандартный (492×232 физических пикселя)
-    "size_top": None,          # размер поверх окон; None — такой же, как на рабочем столе
-    "layer": "desktop",        # desktop — под окнами, на рабочем столе; top — поверх всех окон
+    "x": None, "y": None,      # top left corner of the full card (logical pixels)
+    "size": 1.0,               # size on the desktop; 1.0 is standard (492×232 physical pixels)
+    "size_top": None,          # size on top of windows; None: the same as on the desktop
+    "layer": "desktop",        # desktop: on the desktop, below windows; top: above all windows
 }
 
-# описание полей для окна настроек и панели редактирования (см. lw/fields.py)
+# fields for the settings window and the edit panel (see lw/fields.py); texts are translated in fields()
 COMMON_FIELDS = [
-    {"section": "Виджет", "tab": "Основное"},
-    {"key": "enabled", "label": "", "kind": "bool", "text": "Показывать виджет"},
-    {"key": "name", "label": "Название", "kind": "text"},
-    {"key": "layer", "label": "Где показывать", "kind": "choice",
-     "options": [("desktop", "на рабочем столе"), ("top", "поверх всех окон")]},
-    {"section": "Размер и место"},
-    {"key": "size", "label": "На рабочем столе", "panel_label": "Размер на рабочем столе", "kind": "slider",
+    {"section": "Widget", "tab": "General"},
+    {"key": "enabled", "label": "", "kind": "bool", "text": "Show widget"},
+    {"key": "name", "label": "Name", "kind": "text"},
+    {"key": "layer", "label": "Placement", "kind": "choice",
+     "options": [("desktop", "on the desktop"), ("top", "on top of all windows")]},
+    {"section": "Size and position"},
+    {"key": "size", "label": "On the desktop", "panel_label": "Size on the desktop", "kind": "slider",
      "min": 50, "max": 200, "step": 5, "unit": "%", "factor": 0.01},
-    {"key": "size_top", "label": "Поверх окон", "panel_label": "Размер поверх окон", "kind": "slider",
+    {"key": "size_top", "label": "On top of windows", "panel_label": "Size on top of windows", "kind": "slider",
      "min": 50, "max": 200, "step": 5, "unit": "%", "factor": 0.01, "fallback": "size",
-     "hint": "100% — стандартный размер. Размеры можно сделать разными: например, большой виджет "
-             "на рабочем столе и маленький поверх окон во время работы."},
-    {"key": "reset_position", "label": "", "kind": "action", "text": "Вернуть в правый верхний угол"},
-    {"section": "Удаление"},
-    {"key": "delete_widget", "label": "", "kind": "action", "text": "Удалить этот виджет", "danger": True},
+     "hint": "100% is the standard size. The two sizes can differ: for example, a large widget on the desktop "
+             "and a small one on top of windows while you work."},
+    {"key": "reset_position", "label": "", "kind": "action", "text": "Move back to the top right corner"},
+    {"section": "Removal"},
+    {"key": "delete_widget", "label": "", "kind": "action", "text": "Delete this widget", "danger": True},
 ]
 
 
@@ -77,7 +78,7 @@ class BaseWidget(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setMouseTracking(True)
-        self.setWindowTitle(f"{APP_NAME}: {cfg.get('name') or self.TITLE}")
+        self.setWindowTitle(f"{APP_NAME}: {cfg.get('name') or self.title()}")
         self.press = None
         self.menu = QMenu()
         self.menu.aboutToShow.connect(self._fill_menu)
@@ -87,28 +88,35 @@ class BaseWidget(QWidget):
     def defaults(cls) -> dict:
         d = dict(COMMON_DEFAULTS)
         d.update(cls.DEFAULTS)
-        d["name"] = cls.TITLE
+        d["name"] = ""  # empty: the title of the type in the current language
         return d
 
     @classmethod
+    def title(cls) -> str:
+        """Name of the widget type in the current language."""
+        return tr(cls.TITLE)
+
+    @classmethod
     def fields(cls) -> list:
-        return COMMON_FIELDS + cls.FIELDS
+        """Settings fields with texts in the current language."""
+        return [dict(tr_field(f), placeholder=cls.title()) if f.get("key") == "name" else tr_field(f)
+                for f in COMMON_FIELDS + cls.FIELDS]
 
     @classmethod
     def edit_fields(cls) -> list:
         by_key = {f["key"]: f for f in cls.fields() if "key" in f}
         return [by_key[k] for k in cls.EDIT_KEYS if k in by_key]
 
-    # ───────────── слой ─────────────
+    # ───────────── layer ─────────────
     @staticmethod
     def flags_for(cfg: dict, editing: bool = False):
         f = Qt.FramelessWindowHint | Qt.Tool
-        if cfg.get("layer") == "top" or editing:  # во время редактирования — поверх, чтобы было видно
+        if cfg.get("layer") == "top" or editing:  # on top while editing, so that it can be seen
             f |= Qt.WindowStaysOnTopHint
         else:
-            # на рабочем столе: под окнами и не перехватывает фокус. «Внизу» держим сами в nativeEvent,
-            # а не флагом Qt WindowStaysOnBottomHint: Qt прижимает такое окно вниз всегда, и после
-            # Win+D его закрывает слой рабочего стола (WorkerW), а поднять его над ним нельзя.
+            # on the desktop: below windows and never takes focus. nativeEvent keeps it at the bottom
+            # instead of the Qt flag WindowStaysOnBottomHint: Qt always pushes such a window down, so after
+            # Win+D the desktop layer (WorkerW) covers it and it cannot be raised above that layer.
             f |= Qt.WindowDoesNotAcceptFocus
         return f
 
@@ -118,12 +126,12 @@ class BaseWidget(QWidget):
 
     @property
     def pinned_bottom(self) -> bool:
-        # во время редактирования виджет временно поверх всего, чтобы его было видно;
-        # когда на переднем плане рабочий стол (Win+D) — стоит прямо над ним, см. raise_above_desktop
+        # while editing, the widget is temporarily above everything so that it can be seen;
+        # when the desktop is in the foreground (Win+D) it stays right above it, see raise_above_desktop
         return self.on_desktop and not self.editing and not self.manager.desktop_shown
 
     def nativeEvent(self, event_type, message):
-        # Держим окно внизу: Windows поднимает его при клике, а мы подменяем место в z-порядке.
+        # Keep the window at the bottom: Windows raises it on click, so its z-order position is replaced.
         if IS_WIN and self.pinned_bottom:
             try:
                 msg = ctypes.wintypes.MSG.from_address(int(message))
@@ -136,21 +144,21 @@ class BaseWidget(QWidget):
         return False, 0
 
     def raise_above_desktop(self, desktop_hwnd):
-        """Win+D поднимает слой рабочего стола над всеми окнами. Ставим виджет сразу над ним —
-        не выше остальных окон, так что обычный клик по рабочему столу ничего не перекрывает."""
+        """Win+D raises the desktop layer above all windows. Put the widget right above it, no higher
+        than other windows, so that a regular click on the desktop does not cover anything."""
         if not IS_WIN or not self.isVisible() or not self.on_desktop or self.editing:
             return
         u32 = ctypes.windll.user32
         u32.GetWindow.restype = ctypes.c_void_p
         u32.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
         hwnd = int(self.winId())
-        prev = u32.GetWindow(ctypes.c_void_p(desktop_hwnd), 3)  # GW_HWNDPREV — окно над рабочим столом
+        prev = u32.GetWindow(ctypes.c_void_p(desktop_hwnd), 3)  # GW_HWNDPREV: the window above the desktop
         if prev == hwnd:
             return
         sw = u32.SetWindowPos
         sw.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
                        ctypes.c_int, ctypes.c_int, ctypes.c_uint]
-        sw(hwnd, ctypes.c_void_p(prev or 0), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # над рабочим столом
+        sw(hwnd, ctypes.c_void_p(prev or 0), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # above the desktop
 
     def apply_layer(self):
         geo, vis = self.geometry(), self.isVisible()
@@ -161,8 +169,8 @@ class BaseWidget(QWidget):
         self._sync_z_order()
 
     def _sync_z_order(self):
-        """Qt при смене флагов на лету не всегда меняет «поверх всех» в самой Windows —
-        выставляем слой явно."""
+        """When flags change on the fly, Qt does not always update "always on top" in Windows itself,
+        so the layer is set explicitly."""
         if not IS_WIN or not self.isVisible():
             return
         hwnd = int(self.winId())
@@ -179,10 +187,10 @@ class BaseWidget(QWidget):
         else:
             sw(hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0, flags)          # HWND_TOPMOST
 
-    # ───────────── масштаб ─────────────
+    # ───────────── scale ─────────────
     def base_scale(self) -> float:
-        """Windows с масштабом экрана 125% увеличивает окно; делим на него, чтобы при
-        size = 1.0 карточка была физически одного размера на любом экране (492×232 px)."""
+        """With a 125% screen scale Windows enlarges the window; divide by it so that with
+        size = 1.0 the card has the same physical size on any screen (492×232 px)."""
         scr = self.screen()
         dpr = scr.devicePixelRatio() if scr else 1.0
         return min(1.0, max(0.5, 1.0 / (dpr or 1.0)))
@@ -197,14 +205,14 @@ class BaseWidget(QWidget):
         return float(v or 1.0)
 
     def avail_rect(self, pt=None) -> QRect:
-        """Рабочая область экрана (без панели задач): под точкой pt, иначе экран окна."""
+        """Work area of the screen (without the taskbar): at point pt, otherwise the window's screen."""
         scr = (QGuiApplication.screenAt(pt) if pt is not None else None) or self.screen() \
             or QGuiApplication.primaryScreen()
         return scr.availableGeometry()
 
     @property
     def k(self) -> float:
-        # размер не больше экрана: иначе часть виджета неизбежно окажется за краем
+        # no larger than the screen: otherwise a part of the widget would inevitably be cut off
         bs = self.base_scale()
         g = self.avail_rect()
         fit = min(g.width() / (self.BASE_W * bs), g.height() / (self.BASE_H * bs))
@@ -212,7 +220,7 @@ class BaseWidget(QWidget):
 
     @staticmethod
     def clamp_into(r: QRect, g: QRect) -> QRect:
-        """Сдвинуть прямоугольник внутрь области g (если больше — прижать к левому верхнему углу)."""
+        """Move a rectangle inside area g (if it is larger, align it to the top left corner)."""
         r = QRect(r)
         r.moveLeft(max(g.left(), min(r.left(), g.right() - r.width() + 1)))
         r.moveTop(max(g.top(), min(r.top(), g.bottom() - r.height() + 1)))
@@ -226,7 +234,7 @@ class BaseWidget(QWidget):
             self._screen_hooked = True
 
     def _on_screen_changed(self, _screen):
-        # перетаскивают на другой монитор — пересчитаем, когда отпустят (иначе окно прыгнет назад)
+        # dragged to another monitor: recalculate on release (otherwise the window jumps back)
         if self.press:
             self._relayout_after_drag = True
         else:
@@ -242,12 +250,12 @@ class BaseWidget(QWidget):
         if self.editing:
             self.manager.editor_follow()
 
-    # ───────────── режим редактирования ─────────────
+    # ───────────── edit mode ─────────────
     def set_editing(self, on: bool):
         self.editing = on
         self.press = None
         if self.on_desktop:
-            self.apply_layer()  # на время редактирования — поверх окон, потом обратно вниз
+            self.apply_layer()  # on top of windows while editing, then back down
         self.apply_geometry()
         if on and not self.isVisible():
             self.show()
@@ -255,7 +263,7 @@ class BaseWidget(QWidget):
         self.update()
 
     def paint_edit_overlay(self, p: QPainter, radius: float):
-        """Пунктирная рамка и уголок ↘ (в базовых координатах виджета)."""
+        """Dashed frame and the ↘ corner (in the widget's base coordinates)."""
         accent = QColor(150, 170, 210)
         pen = QPen(accent, 1.6, Qt.DashLine)
         pen.setDashPattern([4, 3])
@@ -265,7 +273,7 @@ class BaseWidget(QWidget):
         path = QPainterPath()
         path.addRoundedRect(QRectF(1.5, 1.5, self.BASE_W - 3, self.BASE_H - 3), radius, radius)
         p.drawPath(path)
-        # уголок: кружок с диагональными штрихами
+        # corner: a circle with diagonal strokes
         c = QPointF(self.BASE_W - 13, self.BASE_H - 13)
         hot = self.press and self.press.get("target") == "grip"
         p.setPen(Qt.NoPen)
@@ -284,16 +292,16 @@ class BaseWidget(QWidget):
         return None
 
     def _grip_drag(self, e):
-        """Тянем уголок: размер по ширине, левый верхний угол стоит на месте."""
+        """Dragging the corner: the width sets the size, the top left corner stays in place."""
         g = self.press["start_geo"]
         dx = e.globalPosition().x() - self.press["global"].x()
         dy = e.globalPosition().y() - self.press["global"].y()
-        # берём то направление, куда тянут сильнее (с учётом пропорций карточки)
+        # use the direction that is pulled harder (with the card proportions in mind)
         grow_w = (g.width() + dx) / g.width()
         grow_h = (g.height() + dy) / g.height()
         grow = grow_w if abs(dx) * self.BASE_H >= abs(dy) * self.BASE_W else grow_h
         size = min(MAX_SIZE, max(MIN_SIZE, round(self.press["start_size"] * grow, 2)))
-        # не растём за край экрана: левый верхний угол стоит, правый нижний — до края рабочей области
+        # do not grow past the screen edge: top left stays, bottom right goes up to the work area edge
         a, bs = self.avail_rect(), self.base_scale()
         fit = min((a.right() - g.left() + 1) / (self.BASE_W * bs), (a.bottom() - g.top() + 1) / (self.BASE_H * bs))
         size = max(MIN_SIZE, min(size, int(fit * 100) / 100))
@@ -301,25 +309,29 @@ class BaseWidget(QWidget):
             self.cfg[self.size_key()] = size
             self.apply_geometry()
 
-    # ───────────── переопределяется в типах ─────────────
+    # ───────────── overridden by widget types ─────────────
     def apply_geometry(self):
         pass
 
     def on_buds(self, devices):
-        """Заряд беспроводных наушников по отдельности (нужен только виджету «Заряд устройств»)."""
+        """Battery of wireless headphones by part (only the battery widget needs it)."""
 
     def on_battery(self, devices):
-        """Заряд подключённых Bluetooth-устройств."""
+        """Battery of connected Bluetooth devices."""
 
     def apply_config(self, key: str):
         if key == "layer":
             self.apply_layer()
             self.apply_geometry()
         elif key == "name":
-            self.setWindowTitle(f"{APP_NAME}: {self.cfg.get('name') or self.TITLE}")
+            self.setWindowTitle(f"{APP_NAME}: {self.cfg.get('name') or self.title()}")
         elif key in ("size", "size_top"):
             self.apply_geometry()
         self.update()
+
+    def apply_language(self):
+        """The interface language changed: refresh the texts that are not read on every repaint."""
+        self.apply_config("name")
 
     def run_action(self, name: str):
         if name == "reset_position":
@@ -347,23 +359,23 @@ class BaseWidget(QWidget):
         self.add_common_menu(self.menu)
 
     def add_common_menu(self, m: QMenu):
-        top = m.addAction("Поверх всех окон")
+        top = m.addAction(tr("Always on top"))
         top.setCheckable(True)
         top.setChecked(not self.on_desktop)
         top.toggled.connect(lambda on: self.set_value("layer", "top" if on else "desktop"))
         m.addSeparator()
         if self.editing:
-            m.addAction("✓  Готово — выйти из редактирования", self.manager.stop_editing)
+            m.addAction(tr("✓  Done: leave edit mode"), self.manager.stop_editing)
         else:
-            m.addAction("✎  Редактировать…", lambda: self.manager.edit_widget(self.cfg["id"]))
-        m.addAction("Настройки…", lambda: self.manager.open_settings(self.cfg["id"]))
-        m.addAction("Скрыть виджет", lambda: self.set_value("enabled", False))
-        m.addAction("Выход", self.manager.quit)
+            m.addAction(tr("✎  Edit…"), lambda: self.manager.edit_widget(self.cfg["id"]))
+        m.addAction(tr("Settings…"), lambda: self.manager.open_settings(self.cfg["id"]))
+        m.addAction(tr("Hide widget"), lambda: self.set_value("enabled", False))
+        m.addAction(tr("Exit"), self.manager.quit)
 
     def set_value(self, key, value):
         self.manager.set_value(self.cfg["id"], key, value)
 
-    # ───────────── мышь ─────────────
+    # ───────────── mouse ─────────────
     def mousePressEvent(self, e):
         if e.button() != Qt.LeftButton:
             return
@@ -385,7 +397,7 @@ class BaseWidget(QWidget):
             if not self.press["moved"] and d.manhattanLength() > 5:
                 self.press["moved"] = True
             if self.press["moved"] and self.draggable(self.press["target"]):
-                # внутри рабочей области экрана под курсором (на другой монитор перетащить можно)
+                # inside the work area of the screen under the cursor (dragging to another monitor is fine)
                 r = QRect(self.press["win"] + d, self.size())
                 self.move(self.clamp_into(r, self.avail_rect(QCursor.pos())).topLeft())
         else:
@@ -402,7 +414,7 @@ class BaseWidget(QWidget):
             self.manager.notify(self.cfg["id"])
         elif pr["moved"] and self.draggable(pr["target"]):
             self.on_dragged()
-            if getattr(self, "_relayout_after_drag", False):  # переехали на другой монитор
+            if getattr(self, "_relayout_after_drag", False):  # moved to another monitor
                 self._relayout_after_drag = False
                 self.apply_geometry()
             self.manager.notify(self.cfg["id"])

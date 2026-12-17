@@ -3,10 +3,10 @@
 __pycache__/
 *.pyc
 
-# личные файлы разработчика — только локально
+# developer's private files, local only
 HISTORY.md
 LyricsWidget.zip
 
-# сборка exe
+# exe build
 build/
 dist/

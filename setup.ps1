@@ -1,16 +1,16 @@
-﻿# Установка LyricsWidget: Python (если нет) -> .venv -> зависимости.
-# Запускается из Start.bat при первом запуске или после изменения requirements.txt.
-# Файл в UTF-8 с BOM, иначе Windows PowerShell 5.1 испортит русский текст.
-# не 'Stop': в PowerShell 5.1 любое предупреждение pip в stderr стало бы фатальной ошибкой.
-# Успех внешних команд проверяем по $LASTEXITCODE.
+﻿# LyricsWidget setup: Python (if missing) -> .venv -> dependencies.
+# Started by Start.bat on the first run or after requirements.txt changes.
+# Saved as UTF-8 with BOM: Windows PowerShell 5.1 misreads non-ASCII text without it.
+# Not 'Stop': in PowerShell 5.1 any pip warning on stderr would become a fatal error.
+# External commands are checked through $LASTEXITCODE.
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
-$Host.UI.RawUI.WindowTitle = 'LyricsWidget - установка'
+$Host.UI.RawUI.WindowTitle = 'LyricsWidget - setup'
 
 function Say([string]$text, [string]$color = 'Gray') { Write-Host $text -ForegroundColor $color }
 
 function Test-Python([string]$exe, [string[]]$pre = @()) {
-    # Возвращает путь к python.exe, если это Python 3.10+, иначе $null.
+    # Returns the path to python.exe if it is Python 3.10+, otherwise $null.
     try {
         $out = & $exe @pre -c "import sys; print('%d.%d|%s' % (sys.version_info[0], sys.version_info[1], sys.executable))" 2>$null
     } catch { return $null }
@@ -18,7 +18,7 @@ function Test-Python([string]$exe, [string[]]$pre = @()) {
     $ver, $path = ($out | Select-Object -Last 1).Trim().Split('|', 2)
     $major, $minor = $ver.Split('.') | ForEach-Object { [int]$_ }
     if ($major -eq 3 -and $minor -ge 10) { return $path }
-    Say "  Найден Python $ver - слишком старый (нужен 3.10 или новее)." 'DarkYellow'
+    Say "  Found Python $ver, which is too old (3.10 or newer is required)." 'DarkYellow'
     return $null
 }
 
@@ -32,7 +32,7 @@ function Find-Python {
         $p = Test-Python $c.exe $c.pre
         if ($p) { return $p }
     }
-    # стандартные места установки «для текущего пользователя»
+    # standard per-user installation folders
     $dirs = @("$env:LOCALAPPDATA\Programs\Python", "$env:LOCALAPPDATA\Python")
     foreach ($d in $dirs) {
         if (-not (Test-Path $d)) { continue }
@@ -47,61 +47,61 @@ function Find-Python {
 }
 
 Say ''
-Say '=== LyricsWidget: первая настройка ===' 'Cyan'
+Say '=== LyricsWidget: first-time setup ===' 'Cyan'
 Say ''
 
 # --- 1. Python ---
-Say '[1/3] Ищу Python...'
+Say '[1/3] Looking for Python...'
 $py = Find-Python
 if (-not $py) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Say '  Python не найден. Ставлю Python 3.13 через winget (только для текущего пользователя)...' 'Yellow'
+        Say '  Python was not found. Installing Python 3.13 with winget (current user only)...' 'Yellow'
         & winget install -e --id Python.Python.3.13 --scope user --silent --accept-package-agreements --accept-source-agreements
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
         $py = Find-Python
     }
     if (-not $py) {
         Say ''
-        Say 'Не получилось найти или поставить Python автоматически.' 'Red'
-        Say 'Поставь Python 3.10+ с python.org (в установщике отметь "Add python.exe to PATH"),'
-        Say 'потом снова запусти Start.bat. Сейчас открою страницу загрузки.'
+        Say 'Python could not be found or installed automatically.' 'Red'
+        Say 'Install Python 3.10+ from python.org (select "Add python.exe to PATH" in the installer),'
+        Say 'then run Start.bat again. The download page will open now.'
         Start-Process 'https://www.python.org/downloads/windows/'
         exit 1
     }
 }
 Say "  Python: $py" 'Green'
 
-# --- 2. Окружение .venv ---
-Say '[2/3] Готовлю окружение .venv...'
+# --- 2. The .venv environment ---
+Say '[2/3] Preparing the .venv environment...'
 $venvPy = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 $ok = $false
 if (Test-Path $venvPy) {
     & $venvPy -c "import sys" 2>$null
     $ok = ($LASTEXITCODE -eq 0)
     if (-not $ok) {
-        Say '  Старое окружение не работает (видимо, Python обновили) - пересоздаю.' 'DarkYellow'
+        Say '  The old environment does not work (Python was probably updated); recreating it.' 'DarkYellow'
         Remove-Item -Recurse -Force (Join-Path $PSScriptRoot '.venv')
     }
 }
 if (-not $ok) {
     & $py -m venv .venv
-    if ($LASTEXITCODE -ne 0) { Say 'Не удалось создать .venv' 'Red'; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Say 'Could not create .venv' 'Red'; exit 1 }
 }
-Say '  Готово.' 'Green'
+Say '  Done.' 'Green'
 
-# --- 3. Зависимости ---
-Say '[3/3] Ставлю зависимости (PySide6 и winrt, около 90 МБ; это один раз)...'
+# --- 3. Dependencies ---
+Say '[3/3] Installing dependencies (PySide6 and winrt, about 90 MB, only once)...'
 & $venvPy -m pip install --disable-pip-version-check -q --upgrade pip
 & $venvPy -m pip install --disable-pip-version-check -r requirements.txt
 if ($LASTEXITCODE -ne 0) {
     Say ''
-    Say 'Не удалось поставить зависимости. Проверь интернет и запусти Start.bat ещё раз.' 'Red'
+    Say 'Could not install the dependencies. Check the internet connection and run Start.bat again.' 'Red'
     exit 1
 }
-# метка «установлено»: копия requirements.txt; Start.bat сравнивает её с текущей
+# "installed" marker: a copy of requirements.txt that Start.bat compares with the current one
 Copy-Item -Force requirements.txt (Join-Path $PSScriptRoot '.venv\installed-requirements.txt')
 
 Say ''
-Say 'Всё готово, запускаю виджет. Это окно закроется само.' 'Green'
+Say 'Setup is complete, starting the widget. This window will close by itself.' 'Green'
 Start-Sleep -Seconds 2
 exit 0

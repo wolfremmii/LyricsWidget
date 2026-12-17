@@ -1,6 +1,6 @@
-"""Окно «Текст песни»: выбрать другой вариант с lrclib.net, отредактировать вручную или вернуть
-автоматический выбор. Варианты ищутся в фоне; у каждого видны название, альбом, длительность,
-число строк, где начинается текст и первые строки — чтобы узнать нужный."""
+"""Lyrics window: choose another version from lrclib.net, edit manually or return to the automatic
+choice. Versions are searched in the background; each one shows the title, album, duration, number of
+lines, where the lyrics start and the first lines, which helps to recognize the right one."""
 from __future__ import annotations
 
 import threading
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QListWidget, QListW
 from . import lyrics, system
 from .common import APP_NAME
 from .draw import app_icon, fmt_time
+from .i18n import tr
 from .settings import QSS
 
 EXTRA_QSS = """
@@ -32,7 +33,7 @@ class LyricsDialog(QDialog):
         super().__init__(None, Qt.Window)
         self.m, self.st, self.current = manager, state, current
         self.variants = []
-        self.setWindowTitle(f"{APP_NAME} — текст песни")
+        self.setWindowTitle(tr("{app}: lyrics").format(app=APP_NAME))
         self.setWindowIcon(app_icon())
         self.setStyleSheet(QSS + EXTRA_QSS)
         self.resize(720, 560)
@@ -40,9 +41,9 @@ class LyricsDialog(QDialog):
         v = QVBoxLayout(self)
         v.setContentsMargins(24, 20, 24, 20)
         v.setSpacing(10)
-        v.addWidget(QLabel(state.title or "Без названия", objectName="h1"))
+        v.addWidget(QLabel(state.title or tr("Untitled"), objectName="h1"))
         v.addWidget(QLabel(state.artist, objectName="sub"))
-        self.status = QLabel("Ищу варианты на lrclib.net…", objectName="hint")
+        self.status = QLabel(tr("Searching lrclib.net…"), objectName="hint")
         self.status.setWordWrap(True)
         v.addWidget(self.status)
         self.list = QListWidget(objectName="variants")
@@ -54,18 +55,18 @@ class LyricsDialog(QDialog):
         v.addWidget(self.list, 1)
 
         row = QHBoxLayout()
-        b_edit = QPushButton("✎  Редактировать вручную…")
-        b_edit.setToolTip("Открыть текст в Блокноте: можно исправить слова и время строк")
+        b_edit = QPushButton(tr("✎  Edit manually…"))
+        b_edit.setToolTip(tr("Open the lyrics in Notepad to correct the words and line timing"))
         b_edit.clicked.connect(self._edit)
-        self.b_reset = QPushButton("Вернуть автоматический")
+        self.b_reset = QPushButton(tr("Restore automatic choice"))
         self.b_reset.clicked.connect(self._reset)
         self.b_reset.setEnabled(lyrics.has_custom(state.artist, state.title) or lyrics.is_pinned(state.artist, state.title))
         row.addWidget(b_edit)
         row.addWidget(self.b_reset)
         row.addStretch(1)
-        b_cancel = QPushButton("Отмена")
+        b_cancel = QPushButton(tr("Cancel"))
         b_cancel.clicked.connect(self.reject)
-        self.b_choose = QPushButton("Выбрать этот текст", objectName="primary")
+        self.b_choose = QPushButton(tr("Use these lyrics"), objectName="primary")
         self.b_choose.setEnabled(False)
         self.b_choose.clicked.connect(self._choose)
         row.addWidget(b_cancel)
@@ -96,27 +97,30 @@ class LyricsDialog(QDialog):
 
     def _fill(self, found):
         if isinstance(found, Exception):
-            self.status.setText(f"Не получилось связаться с lrclib.net (нет интернета?): {found}")
+            self.status.setText(tr("Could not reach lrclib.net (no internet connection?): {error}").format(error=found))
             return
         self.variants = found
         if not found:
-            self.status.setText("На lrclib.net нет других вариантов. Можно написать текст самому — "
-                                "«Редактировать вручную».")
+            self.status.setText(tr("lrclib.net has no other versions. You can write the lyrics yourself with "
+                                   "“Edit manually”."))
             return
         custom = lyrics.has_custom(self.st.artist, self.st.title)
-        self.status.setText(f"Вариантов: {len(found)}. Выбери тот, где первые строки совпадают с песней "
-                            f"(двойной клик — сразу выбрать)."
-                            + ("  Сейчас показан твой текст из Блокнота." if custom else ""))
+        self.status.setText(tr("Versions found: {count}. Choose the one whose first lines match the song "
+                               "(double-click to select it at once).").format(count=len(found))
+                            + (tr("  Your own lyrics from Notepad are shown now.") if custom else ""))
         for v in found:
-            kind = {"synced": f"{v['lines']} строк с таймингом", "plain": f"{v['lines']} строк без тайминга",
-                    "instrumental": "инструментал"}.get(v["status"], v["status"])
-            start = f" · текст с {fmt_time(v['first_t'])}" if v["first_t"] is not None else ""
+            kind = {"synced": tr("timed lines: {count}"), "plain": tr("lines without timing: {count}"),
+                    "instrumental": tr("instrumental")}.get(v["status"], v["status"]).format(count=v["lines"])
+            start = ""
+            if v["first_t"] is not None:
+                start = tr(" · lyrics start at {time}").format(time=fmt_time(v["first_t"]))
             dur = f" · {fmt_time(v['duration'])}" if v["duration"] else ""
-            album = f" · альбом «{v['album']}»" if v["album"] else ""
-            mark = "✓ сейчас  " if (not custom and self._is_current(v)) else ""
-            head = f"{mark}«{v['track']}» — {v['artist']}{album}{dur}"
+            album = tr(" · album “{album}”").format(album=v["album"]) if v["album"] else ""
+            mark = tr("✓ current  ") if (not custom and self._is_current(v)) else ""
+            head = tr("{mark}“{track}” — {artist}{album}{duration}").format(
+                mark=mark, track=v["track"], artist=v["artist"], album=album, duration=dur)
             preview = "  /  ".join(v["preview"]) if v["preview"] else "—"
-            it = QListWidgetItem(f"{head}\n{kind}{start}\n«{preview}»")
+            it = QListWidgetItem(f"{head}\n{kind}{start}\n" + tr("“{preview}”").format(preview=preview))
             it.setData(Qt.UserRole, v)
             self.list.addItem(it)
 

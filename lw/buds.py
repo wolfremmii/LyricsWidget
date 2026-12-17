@@ -1,19 +1,19 @@
-"""Заряд беспроводных наушников по отдельности (левый, правый, кейс) из их Bluetooth LE-сообщений.
+"""Battery of wireless headphones by part (left, right, case) from their Bluetooth LE messages.
 
-Windows знает только общий заряд подключённых наушников (его берёт battery.py). Заряд каждого
-наушника и кейса наушники сами рассылают в эфир — по этим сообщениям телефон показывает окошко
-с зарядом. Подключать наушники к компьютеру для этого не нужно, но они должны быть рядом и
-«проснуться» (вынуты из кейса или крышка открыта). Понимаем два общих формата:
+Windows only knows the overall level of connected headphones (battery.py reads it). The level of each
+earbud and of the case is broadcast by the headphones themselves; phones use these messages for their
+battery popup. The headphones do not have to be connected to the computer, but they must be nearby and
+awake (out of the case or with the lid open). Two common formats are supported:
 
-- **Apple** (AirPods и Beats): данные производителя 0x004C, тип 0x07 «proximity pairing»,
-  левый/правый/кейс шагом 10 % и признаки зарядки. Так же работают AirPodsDesktop и MagicPods.
-- **Google Fast Pair** (большинство наушников, дружащих с Android: Sony, JBL, Pixel Buds,
-  Jabra, Bose, Nothing, OnePlus, Xiaomi и др.): данные службы 0xFE2C, поле «заряд» —
-  левый, правый, кейс по 1 байту (бит 7 — заряжается, 0x7F — неизвестно). Поле есть не у всех
-  моделей; у кого нет — их общий заряд всё равно показывается через Windows при подключении.
+- **Apple** (AirPods and Beats): manufacturer data 0x004C, type 0x07 "proximity pairing",
+  left/right/case in 10% steps and charging flags. AirPodsDesktop and MagicPods work the same way.
+- **Google Fast Pair** (most Android-friendly headphones: Sony, JBL, Pixel Buds,
+  Jabra, Bose, Nothing, OnePlus, Xiaomi and others): service data 0xFE2C, the "battery" field with
+  left, right and case, 1 byte each (bit 7: charging, 0x7F: unknown). Not every model sends this
+  field; for the others the overall level is still shown through Windows once they are connected.
 
-Сообщения рассылают и чужие наушники поблизости, поэтому берём «громкие» (≥ MIN_RSSI) и свежие.
-Работает в потоке с WinRT (MediaWorker); колбэки watcher'а приходят из пула потоков.
+Other people's headphones broadcast too, so only strong (≥ MIN_RSSI) and recent messages count.
+Runs in the WinRT thread (MediaWorker); watcher callbacks arrive from a thread pool.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import time
 
 APPLE = 0x004C
 FAST_PAIR = 0xFE2C
-# модели Apple/Beats; одиночные (накладные, с шейным ободом) — в SINGLE: у них один заряд
+# Apple/Beats models; single-battery ones (over-ear, neckband) are listed in SINGLE
 MODELS = {
     0x2002: "AirPods", 0x200F: "AirPods 2", 0x2013: "AirPods 3", 0x2019: "AirPods 4", 0x201B: "AirPods 4",
     0x200E: "AirPods Pro", 0x2014: "AirPods Pro 2", 0x2024: "AirPods Pro 2", 0x2027: "AirPods Pro 3",
@@ -33,13 +33,14 @@ MODELS = {
     0x2025: "Beats Solo 4", 0x2026: "Beats Solo Buds",
 }
 SINGLE = {0x200A, 0x201F, 0x2003, 0x2005, 0x2006, 0x2009, 0x200C, 0x200D, 0x2010, 0x2017, 0x2025}
-MIN_RSSI = -72        # дБм: слабее — скорее чужие наушники за стеной
-FRESH_SEC = 40        # сообщения старше — считаем, что наушники ушли/закрыты в кейсе
+GENERIC_NAME = "Headphones"  # used when the message carries no name (Fast Pair)
+MIN_RSSI = -72        # dBm: anything weaker is probably somebody else's headphones behind a wall
+FRESH_SEC = 40        # after this many seconds without messages the headphones are considered gone
 MAX_DEVICES = 2
 
 
 def _result(name, left, right, case, lc=False, rc=False, cc=False, single=False, source=""):
-    """Общий вид: у одиночных наушников (накладные) — только «level»."""
+    """Common format: single-battery headphones (over-ear) only have "level"."""
     d = {"name": name, "source": source, "single": single,
          "left": left, "right": right, "case": case,
          "left_charging": lc, "right_charging": rc, "case_charging": cc}
@@ -55,19 +56,19 @@ def _result(name, left, right, case, lc=False, rc=False, cc=False, single=False,
 
 
 def parse_apple(b: bytes) -> dict | None:
-    """Данные производителя Apple (без 2 байт кода компании)."""
+    """Apple manufacturer data (without the 2-byte company code)."""
     if len(b) < 9 or b[0] != 0x07 or b[1] < 0x09:
         return None
     model = (b[4] << 8) | b[3]
-    flip = (b[5] & 0x20) == 0  # какой полубайт — левый наушник
+    flip = (b[5] & 0x20) == 0  # which nibble is the left earbud
     hi, lo = b[6] >> 4, b[6] & 0x0F
     left, right = (hi, lo) if flip else (lo, hi)
     chg, case = b[7] >> 4, b[7] & 0x0F
 
     def pct(n):
-        return n * 10 if 0 <= n <= 10 else None  # 15 — неизвестно (наушник в кейсе / не на связи)
+        return n * 10 if 0 <= n <= 10 else None  # 15: unknown (earbud in the case or out of reach)
 
-    name = MODELS.get(model) or ("Наушники Beats" if model >= 0x2003 else "AirPods")
+    name = MODELS.get(model) or ("Beats headphones" if model >= 0x2003 else "AirPods")
     d = _result(name, pct(left), pct(right), pct(case),
                 bool(chg & (0b10 if flip else 0b01)), bool(chg & (0b01 if flip else 0b10)), bool(chg & 0b100),
                 single=model in SINGLE, source="apple")
@@ -77,8 +78,8 @@ def parse_apple(b: bytes) -> dict | None:
 
 
 def parse_fast_pair(b: bytes) -> dict | None:
-    """Данные службы Fast Pair (без 2 байт UUID). 3 байта — это id модели в режиме сопряжения
-    (заряда там нет). Иначе: байт версии/флагов и поля 0bLLLLTTTT; тип 3/4 — заряд (3 байта)."""
+    """Fast Pair service data (without the 2-byte UUID). 3 bytes mean a model ID in pairing mode
+    (no battery there). Otherwise: a version/flags byte and 0bLLLLTTTT fields; type 3/4 is battery (3 bytes)."""
     if len(b) < 2:
         return None
     i = 1
@@ -94,8 +95,8 @@ def parse_fast_pair(b: bytes) -> dict | None:
 
             left, right, case = (pct(x) for x in val)
             lc, rc, cc = (bool(x & 0x80) and pct(x) is not None for x in val)
-            single = right is None and case is None  # накладные: один заряд в первом байте
-            return _result("Наушники", left, right, case, lc, rc, cc, single=single, source="fastpair")
+            single = right is None and case is None  # over-ear: one level in the first byte
+            return _result(GENERIC_NAME, left, right, case, lc, rc, cc, single=single, source="fastpair")
         i += 1 + ln
     return None
 
@@ -110,15 +111,15 @@ def _read(buf) -> bytes:
 class BudsWatcher:
     def __init__(self):
         self._lock = threading.Lock()
-        self._seen = {}   # ключ → (время, rssi, разобранное)
-        self._names = {}  # адрес → имя из ответа на сканирование (у Fast Pair имени в сообщении нет)
+        self._seen = {}   # key → (time, rssi, parsed)
+        self._names = {}  # address → name from the scan response (Fast Pair messages carry no name)
         self._watcher = None
 
     def start(self):
         from winrt.windows.devices.bluetooth.advertisement import (BluetoothLEAdvertisementWatcher,
                                                                    BluetoothLEScanningMode)
         self._watcher = BluetoothLEAdvertisementWatcher()
-        self._watcher.scanning_mode = BluetoothLEScanningMode.ACTIVE  # чтобы получить и имена
+        self._watcher.scanning_mode = BluetoothLEScanningMode.ACTIVE  # to receive names as well
         self._token = self._watcher.add_received(self._on_received)
         self._watcher.start()
 
@@ -142,7 +143,7 @@ class BudsWatcher:
                     if info:
                         found.append((("apple", info["model"]), info))
             for sec in adv.data_sections:
-                if sec.data_type == 0x16 and sec.data.length > 5:  # данные службы, 16-битный UUID
+                if sec.data_type == 0x16 and sec.data.length > 5:  # service data, 16-bit UUID
                     raw = _read(sec.data)
                     if raw[0] | (raw[1] << 8) == FAST_PAIR:
                         info = parse_fast_pair(raw[2:])
@@ -154,14 +155,14 @@ class BudsWatcher:
             with self._lock:
                 for key, info in found:
                     prev = self._seen.get(key)
-                    # от одной модели держим самое сильное из свежих (свои наушники ближе всех)
+                    # keep the strongest recent signal per model (the user's own headphones are the closest)
                     if prev is None or rssi >= prev[1] - 3 or now - prev[0] > 10:
                         self._seen[key] = (now, rssi, info)
         except Exception:
             pass
 
     def current(self) -> list:
-        """Свежие наушники рядом, самые близкие первыми (не больше MAX_DEVICES)."""
+        """Headphones seen nearby recently, closest first (at most MAX_DEVICES)."""
         now = time.monotonic()
         with self._lock:
             for k in [k for k, (t, _r, _i) in self._seen.items() if now - t > FRESH_SEC]:

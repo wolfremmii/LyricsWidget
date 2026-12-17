@@ -1,5 +1,5 @@
-"""Панель режима редактирования: маленькое окно рядом с виджетом, которое ходит за ним.
-Поля — из EDIT_KEYS типа виджета (те же описания, что в окне настроек)."""
+"""Edit mode panel: a small window next to the widget that follows it.
+The fields come from EDIT_KEYS of the widget type (the same descriptions as in the settings window)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRect, Qt
@@ -7,6 +7,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from .fields import build_form, hint_label
+from .i18n import tr
 from .settings import QSS
 from .widgets import WIDGET_TYPES
 
@@ -51,15 +52,15 @@ class EditPanel(QWidget):
         v.setSpacing(6)
 
         head = QHBoxLayout()
-        title = QLabel("✎  Редактирование", objectName="ptitle")
+        title = QLabel(tr("✎  Editing"), objectName="ptitle")
         head.addWidget(title)
         head.addStretch(1)
-        done = QPushButton("Готово", objectName="done")
+        done = QPushButton(tr("Done"), objectName="done")
         done.clicked.connect(self.m.stop_editing)
         head.addWidget(done)
         v.addLayout(head)
-        v.addWidget(hint_label("Перетаскивай виджет мышью, тяни за уголок ↘ — меняется размер "
-                               "для текущего режима. Клик по ноте — посмотреть текст песни."))
+        v.addWidget(hint_label(tr("Drag the widget with the mouse; pull the ↘ corner to change its size for the "
+                                  "current placement. Click the note to preview the lyrics.")))
 
         form = QFormLayout()
         form.setContentsMargins(0, 8, 0, 0)
@@ -69,7 +70,7 @@ class EditPanel(QWidget):
         v.addLayout(form)
 
         cls = WIDGET_TYPES[w["type"]]
-        # на панели без длинных подсказок и с полными подписями (карточек с заголовками тут нет)
+        # the panel has no long hints and uses full labels (there are no cards with titles here)
         fields = [dict(f, hint=None, label=f.get("panel_label", f.get("label", ""))) for f in cls.edit_fields()]
         holder = {}
 
@@ -89,7 +90,7 @@ class EditPanel(QWidget):
             self.follow()
 
     def follow(self):
-        """Под виджетом; если не помещается — над ним; иначе — сбоку."""
+        """Below the widget; if there is no room, above it; otherwise beside it."""
         win = self.m.windows.get(self.wid)
         if win is None:
             return
@@ -103,7 +104,7 @@ class EditPanel(QWidget):
             y = g.bottom() + GAP
         elif g.top() - GAP - h >= a.top():
             y = g.top() - GAP - h
-        else:  # сбоку
+        else:  # beside it
             y = g.top()
             x = g.left() - GAP - w if g.center().x() > a.center().x() else g.right() + GAP
         x = min(max(x, a.left()), a.right() - w + 1)

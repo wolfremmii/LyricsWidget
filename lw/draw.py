@@ -1,4 +1,4 @@
-"""Общая отрисовка: цвета, иконки путями (без иконочных шрифтов), иконка приложения."""
+"""Shared drawing code: colors, icons as paths (no icon fonts), application icon."""
 from __future__ import annotations
 
 import struct
@@ -6,7 +6,7 @@ import struct
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 
-# стандартная тема карточки (вид по умолчанию проверяется попиксельно — менять осознанно)
+# standard card theme (the default look is verified pixel by pixel, change it deliberately)
 C_CARD = QColor(37, 37, 37, 246)
 C_BORDER = QColor(255, 255, 255, 24)
 C_TITLE = QColor(244, 244, 244)
@@ -36,7 +36,7 @@ def _qc(v):
 
 
 def _mix(a: QColor, b: QColor, t: float) -> QColor:
-    """a + (b − a)·t; t > 1 продолжает «дальше от фона»."""
+    """a + (b − a)·t; t > 1 continues further away from the background."""
     def ch(x, y):
         return max(0, min(255, round(x + (y - x) * t)))
     return QColor(ch(a.red(), b.red()), ch(a.green(), b.green()), ch(a.blue(), b.blue()))
@@ -47,9 +47,9 @@ def _scale(c: QColor, f: float) -> QColor:
 
 
 class Palette:
-    """Цвета виджета из конфига (color_bg / color_text / color_accent).
-    Пока цвет не задан (None) — берутся константы стандартной темы один в один;
-    если задан — оттенки считаются в тех же пропорциях, что в стандартной теме."""
+    """Widget colors from the config (color_bg / color_text / color_accent).
+    While a color is not set (None), the standard theme constants are used as they are;
+    once set, its shades are computed in the same proportions as in the standard theme."""
 
     def __init__(self, cfg: dict):
         bg, text, acc = _qc(cfg.get("color_bg")), _qc(cfg.get("color_text")), _qc(cfg.get("color_accent"))
@@ -154,7 +154,7 @@ def draw_play(p, c, color):
 
 
 def draw_headphones(p, c, color, s=1.0, width=1.7):
-    """Наушники: дужка и две чашки (линейный значок в стиле остальных)."""
+    """Headphones: a headband and two ear cups (a line icon in the style of the others)."""
     p.save()
     p.translate(c)
     p.scale(s, s)
@@ -172,8 +172,8 @@ def draw_headphones(p, c, color, s=1.0, width=1.7):
     p.restore()
 
 
-# ───────────────────────────── иконки устройств (виджет «Заряд») ─────────────────────────────
-# Залитые белые силуэты ~28×28 вокруг центра, как в виджете заряда iOS.
+# ───────────────────────────── device icons (battery widget) ─────────────────────────────
+# Filled white silhouettes, ~28×28 around the center, like in the iOS battery widget.
 
 def draw_device(p: QPainter, c: QPointF, kind: str, color: QColor, bg: QColor, s: float = 1.0):
     p.save()
@@ -193,26 +193,26 @@ def draw_device(p: QPainter, c: QPointF, kind: str, color: QColor, bg: QColor, s
     elif kind in ("airpod_l", "airpod_r"):
         if kind == "airpod_r":
             p.scale(-1, 1)
-        p.drawEllipse(QPointF(-2.5, -6.5), 6.8, 6.2)                  # головка
-        p.drawRoundedRect(QRectF(0.6, -5, 4.6, 18), 2.3, 2.3)          # ножка
+        p.drawEllipse(QPointF(-2.5, -6.5), 6.8, 6.2)                  # head
+        p.drawRoundedRect(QRectF(0.6, -5, 4.6, 18), 2.3, 2.3)          # stem
         p.setBrush(bg)
-        p.drawEllipse(QPointF(-5.2, -6.6), 2.2, 2.2)                  # сеточка динамика
-    elif kind in ("bud_l", "bud_r"):  # обычный «вкладыш» без ножки
+        p.drawEllipse(QPointF(-5.2, -6.6), 2.2, 2.2)                  # speaker grille
+    elif kind in ("bud_l", "bud_r"):  # regular earbud without a stem
         if kind == "bud_r":
             p.scale(-1, 1)
-        p.drawEllipse(QPointF(1.5, 1), 8.5, 9.5)                      # корпус
-        p.drawEllipse(QPointF(-6, -6.5), 4.6, 4.2)                    # амбушюра
+        p.drawEllipse(QPointF(1.5, 1), 8.5, 9.5)                      # body
+        p.drawEllipse(QPointF(-6, -6.5), 4.6, 4.2)                    # ear tip
         p.setBrush(bg)
-        p.drawEllipse(QPointF(3, 2.5), 3.2, 3.2)                      # сенсорная панель
+        p.drawEllipse(QPointF(3, 2.5), 3.2, 3.2)                      # touch panel
     elif kind == "case":
         body = QPainterPath()
         body.addRoundedRect(QRectF(-13, -9.5, 26, 19), 6, 6)
         p.drawPath(body)
         p.setPen(QPen(bg, 1.1))
-        p.drawLine(QPointF(-12.5, -3.2), QPointF(12.5, -3.2))          # крышка
+        p.drawLine(QPointF(-12.5, -3.2), QPointF(12.5, -3.2))          # lid
         p.setPen(Qt.NoPen)
         p.setBrush(bg)
-        p.drawEllipse(QPointF(0, 1.8), 1.4, 1.4)                      # индикатор
+        p.drawEllipse(QPointF(0, 1.8), 1.4, 1.4)                      # indicator
     elif kind == "mouse":
         body = QPainterPath()
         body.addRoundedRect(QRectF(-7.5, -12, 15, 24), 7.5, 7.5)
@@ -233,7 +233,7 @@ def draw_device(p: QPainter, c: QPointF, kind: str, color: QColor, bg: QColor, s
         p.restore()
         draw_headphones(p, c, color, 1.55 * s, 2.2)
         return
-    else:  # что-то по Bluetooth
+    else:  # some other Bluetooth device
         pen = _pen(color, 2.2)
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
@@ -248,7 +248,7 @@ def draw_device(p: QPainter, c: QPointF, kind: str, color: QColor, bg: QColor, s
 
 
 def draw_bolt(p: QPainter, c: QPointF, color: QColor, gap: QColor, s: float = 1.0):
-    """Молния зарядки поверх кольца: сначала «вырез» цветом фона, потом сама молния."""
+    """Charging bolt over the ring: first a cutout in the background color, then the bolt itself."""
     path = QPainterPath(QPointF(1.5, -8))
     for pt in ((-5, 1), (-0.5, 1), (-2, 8), (5, -1.5), (0.5, -1.5), (2.5, -8)):
         path.lineTo(*pt)
@@ -266,7 +266,7 @@ def draw_bolt(p: QPainter, c: QPointF, color: QColor, gap: QColor, s: float = 1.
 
 
 def draw_expand(p, c, color, d=6.0, arm=3.6, width=1.8):
-    """«Во весь экран»: четыре уголка квадрата."""
+    """"Full screen": four corners of a square."""
     x, y = c.x(), c.y()
     p.setPen(_pen(color, width))
     p.setBrush(Qt.NoBrush)
@@ -305,16 +305,16 @@ def draw_repeat(p, c, color, one=False):
         p.drawText(QRectF(x - 5, y - 5, 10, 10), Qt.AlignCenter, "1")
 
 
-# ───────────────────────────── значки погоды ─────────────────────────────
-# Линейные значки в стиле иконок карточки: обводка круглым пером, размер ~32×32 вокруг центра.
+# ───────────────────────────── weather icons ─────────────────────────────
+# Line icons in the style of the card icons: round pen stroke, ~32×32 around the center.
 
 def _cloud_path(cx, cy, s=1.0) -> QPainterPath:
-    """Облако: плоское дно и три «шапки». (cx, cy) — центр облака."""
+    """A cloud: flat bottom and three bumps. (cx, cy) is the center of the cloud."""
     path = QPainterPath()
     path.moveTo(cx - 11 * s, cy + 7 * s)
-    path.arcTo(QRectF(cx - 15 * s, cy - 1 * s, 8 * s, 8 * s), 270, -180)   # левая
-    path.arcTo(QRectF(cx - 9 * s, cy - 9 * s, 12 * s, 12 * s), 180, -150)  # средняя
-    path.arcTo(QRectF(cx + 1 * s, cy - 4 * s, 11 * s, 11 * s), 120, -210)  # правая
+    path.arcTo(QRectF(cx - 15 * s, cy - 1 * s, 8 * s, 8 * s), 270, -180)   # left
+    path.arcTo(QRectF(cx - 9 * s, cy - 9 * s, 12 * s, 12 * s), 180, -150)  # middle
+    path.arcTo(QRectF(cx + 1 * s, cy - 4 * s, 11 * s, 11 * s), 120, -210)  # right
     path.closeSubpath()
     return path
 
@@ -342,7 +342,7 @@ def _moon(p, cx, cy, r, color, width=1.8):
 
 
 def draw_weather(p: QPainter, c: QPointF, kind: str, color: QColor, s: float = 1.0, width: float = 1.8):
-    """Значок погоды kind (см. weather.weather_kind) с центром в c."""
+    """Weather icon of the given kind (see weather.weather_kind) centered at c."""
     p.save()
     p.translate(c)
     p.scale(s, s)
@@ -354,8 +354,8 @@ def draw_weather(p: QPainter, c: QPointF, kind: str, color: QColor, s: float = 1
     elif kind in ("partly_day", "partly_night"):
         from PySide6.QtGui import QPainterPathStroker
         cloud = _cloud_path(3, 4, 0.95)
-        # облако заслоняет часть солнца/луны: рисуем их только вне контура облака (через клип,
-        # а не «стиранием» — иначе продырявим полупрозрачный фон карточки)
+        # the cloud covers part of the sun/moon: draw them only outside the cloud outline (with a clip,
+        # not by erasing, which would punch a hole in the translucent card background)
         st = QPainterPathStroker()
         st.setWidth(w + 3)
         outline = st.createStroke(cloud).united(cloud)
@@ -398,10 +398,10 @@ def draw_weather(p: QPainter, c: QPointF, kind: str, color: QColor, s: float = 1
 
 
 def crop_spotify_thumb(img: QImage) -> QImage:
-    """Spotify отдаёт в SMTC квадрат 300×300: обложка 234×234 в точке (33, 0),
-    под ней чёрная полоса и логотип Spotify. Вырезаем саму обложку."""
+    """Spotify reports a 300×300 square through SMTC: a 234×234 cover at (33, 0),
+    with a black strip and the Spotify logo below it. Cut out the cover itself."""
     w, h = img.width(), img.height()
-    if w != 300 or h != 300:  # только картинка из SMTC; большие обложки из каталогов не трогаем
+    if w != 300 or h != 300:  # only the picture from SMTC; large catalog covers are left alone
         return img
     k = 1.0
 
@@ -409,32 +409,32 @@ def crop_spotify_thumb(img: QImage) -> QImage:
         c = img.pixelColor(int(x * k), int(y * k))
         return c.red() + c.green() + c.blue() < 24
 
-    # признаки раскладки: чёрные поля слева/справа от обложки и чёрная полоса под ней
+    # signs of this layout: black margins left and right of the cover and a black strip below it
     if all(black(x, y) for x in (2, 16, 284, 297) for y in (20, 117, 220)) and \
             all(black(x, 240) for x in (5, 60, 150, 240, 295)):
         return img.copy(round(33 * k), 0, round(234 * k), round(234 * k))
     return img
 
 
-# ───────────────────────────── иконка приложения ─────────────────────────────
+# ───────────────────────────── application icon ─────────────────────────────
 
 def _icon_note(p: QPainter, brush):
-    """Залитая двойная нота (две восьмые с ребром) в координатах 256×256."""
+    """Filled double note (two beamed eighths) in 256×256 coordinates."""
     p.setPen(Qt.NoPen)
     p.setBrush(brush)
     path = QPainterPath()
-    path.setFillRule(Qt.WindingFill)  # иначе пересечения штилей и ребра становятся дырками
-    # ребро (наклонная перекладина)
+    path.setFillRule(Qt.WindingFill)  # otherwise the stem and beam intersections become holes
+    # beam (slanted bar)
     path.moveTo(84, 70)
     path.lineTo(150, 54)
     path.lineTo(150, 78)
     path.lineTo(84, 94)
     path.closeSubpath()
-    # штили
+    # stems
     path.addRoundedRect(QRectF(84, 74, 13, 104), 4, 4)
     path.addRoundedRect(QRectF(137, 58, 13, 104), 4, 4)
     p.drawPath(path)
-    # головки — наклонённые овалы, штиль у правого края головки
+    # heads: tilted ovals, the stem is at the right edge of the head
     for cx, cy in ((74, 178), (127, 162)):
         p.save()
         p.translate(cx, cy)
@@ -448,10 +448,10 @@ def make_icon_pixmap(size: int = 64) -> QPixmap:
 
 
 def make_icon_image(size: int = 64) -> QImage:
-    """Иконка приложения: тёмная карточка, нота в акцентном цвете виджета и три «строки
-    текста» как в режиме текста (прошлая тусклая, текущая акцентная, следующая светлая).
-    До 32 px — только нота, крупнее, чтобы читалась в трее.
-    QImage, а не QPixmap — можно рисовать и в фоновом потоке."""
+    """Application icon: a dark card, a note in the accent color and three "lyrics lines"
+    as in lyrics mode (dim previous, accented current, light next).
+    Up to 32 px only the note is drawn, larger, so that it stays readable in the tray.
+    QImage rather than QPixmap, so it can be drawn in a background thread too."""
     from PySide6.QtGui import QLinearGradient
     pm = QImage(size, size, QImage.Format_ARGB32_Premultiplied)
     pm.fill(Qt.transparent)
@@ -475,7 +475,7 @@ def make_icon_image(size: int = 64) -> QImage:
     if size <= 32:
         p.translate(128, 130)
         p.scale(1.42, 1.42)
-        p.translate(-100, -125)  # центр ноты
+        p.translate(-100, -125)  # center of the note
         _icon_note(p, accent)
     else:
         p.save()
@@ -500,7 +500,7 @@ def app_icon() -> QIcon:
 
 
 def write_ico(path: str, sizes=(16, 24, 32, 48, 64, 256)):
-    """.ico с PNG внутри (так умеет Windows Vista+), без плагинов Qt."""
+    """.ico with PNG inside (supported since Windows Vista), without Qt plugins."""
     pngs = []
     for s in sizes:
         ba = QByteArray()

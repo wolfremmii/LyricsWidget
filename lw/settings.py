@@ -1,9 +1,9 @@
-"""Окно настроек.
+"""Settings window.
 
-Слева: логотип, раздел «Настройки» (Запуск, Плеер, Погода, Тексты песен) и «Виджеты» с кнопкой «+».
-Справа: страница выбранного пункта — карточки с полями; у виджета ещё вкладки
-(Основное / Вид / Компактный режим / Текст песни), построенные по его FIELDS.
-Изменения применяются сразу.
+Left: the logo, the "Settings" section (startup, player, weather, lyrics) and "Widgets" with a "+" button.
+Right: the page of the selected item, cards with fields; a widget also has tabs
+(General / Appearance / Compact mode / Lyrics) built from its FIELDS.
+Changes are applied immediately.
 """
 from __future__ import annotations
 
@@ -15,10 +15,11 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLa
                                QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QStackedWidget, QToolButton,
                                QVBoxLayout, QWidget)
 
-from . import system
+from . import i18n, system
 from .common import APP_NAME, DATA_DIR, VERSION
 from .draw import C_ICON, app_icon, draw_note, draw_weather, make_icon_pixmap
 from .fields import SwitchRow, build_cards, card, hint_label, split_tabs
+from .i18n import tr
 from .lyrics import cache_size, clear_cache
 from .weather import fmt_temp, geocode
 from .widgets import WIDGET_TYPES
@@ -78,17 +79,17 @@ QScrollBar::handle:vertical { background: #3a3a3f; border-radius: 4px; min-heigh
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; }
 """
 
-# разделы общих настроек: ключ → (название, значок, подзаголовок)
+# general settings sections: key → (title, icon, subtitle), translated when shown
 SECTIONS = {
-    "startup": ("Запуск", "power", "Автозапуск вместе с Windows и ярлыки"),
-    "player": ("Плеер", "note", "Какой плеер показывать и обложки"),
-    "weather": ("Погода", "weather", "Для экрана «ничего не играет» и угла плеера"),
-    "lyrics": ("Тексты песен", "lines", "Кеш текстов с lrclib.net"),
+    "startup": ("Language and startup", "power", "Interface language, starting with Windows and shortcuts"),
+    "player": ("Player", "note", "Which player to show, and cover art"),
+    "weather": ("Weather", "weather", "For the idle screen and the corner of the player"),
+    "lyrics": ("Lyrics", "lines", "Cache of lyrics from lrclib.net"),
 }
 
 
 def nav_icon(kind: str) -> QIcon:
-    """Значки меню рисуем сами — в одном стиле с виджетом."""
+    """Menu icons are drawn in code, in the same style as the widget."""
     pm = QPixmap(40, 40)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
@@ -127,13 +128,13 @@ class SettingsWindow(QWidget):
     def __init__(self, manager):
         super().__init__(None, Qt.Window)
         self.m = manager
-        self.setWindowTitle(f"{APP_NAME} — настройки")
+        self.setWindowTitle(tr("{app}: settings").format(app=APP_NAME))
         self.setWindowIcon(app_icon())
         self.setStyleSheet(QSS)
         self.resize(860, 640)
         self.setMinimumSize(720, 480)
         self._current = None
-        self._tab_of = {}         # какая вкладка открыта у каждого виджета
+        self._tab_of = {}         # which tab is open for each widget
         self._city_results = []
 
         root = QHBoxLayout(self)
@@ -146,7 +147,7 @@ class SettingsWindow(QWidget):
         root.addWidget(self.scroll, 1)
         self._fill_nav("startup")
 
-    # ───────────── левая панель ─────────────
+    # ───────────── left panel ─────────────
     def _build_side(self):
         side = QFrame(objectName="side")
         side.setFixedWidth(236)
@@ -160,7 +161,7 @@ class SettingsWindow(QWidget):
         names = QVBoxLayout()
         names.setSpacing(0)
         names.addWidget(QLabel(APP_NAME, objectName="brand"))
-        names.addWidget(QLabel(f"версия {VERSION}", objectName="brandSub"))
+        names.addWidget(QLabel(tr("version {version}").format(version=VERSION), objectName="brandSub"))
         brand.addWidget(logo)
         brand.addSpacing(6)
         brand.addLayout(names, 1)
@@ -170,7 +171,7 @@ class SettingsWindow(QWidget):
         self.nav.setIconSize(QSize(20, 20))
         self.nav.currentItemChanged.connect(lambda cur, _p: self._show(cur.data(Qt.UserRole)) if cur else None)
         v.addWidget(self.nav, 1)
-        b_dir = QPushButton("Папка с настройками и логом", objectName="link")
+        b_dir = QPushButton(tr("Settings and log folder"), objectName="link")
         b_dir.clicked.connect(lambda: os.startfile(DATA_DIR) if hasattr(os, "startfile") else None)
         v.addWidget(b_dir)
         return side
@@ -188,25 +189,25 @@ class SettingsWindow(QWidget):
         if add_button:
             b = QToolButton(objectName="navAdd")
             b.setText("+")
-            b.setToolTip("Добавить виджет")
+            b.setToolTip(tr("Add a widget"))
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(self._add)
             h.addWidget(b)
         self.nav.setItemWidget(it, w)
 
     def _widget_label(self, w: dict) -> str:
-        label = w.get("name") or WIDGET_TYPES[w["type"]].TITLE
-        return label + ("  · скрыт" if not w.get("enabled", True) else "")
+        label = w.get("name") or WIDGET_TYPES[w["type"]].title()
+        return label + (tr("  · hidden") if not w.get("enabled", True) else "")
 
     def _fill_nav(self, select=None):
         self.nav.blockSignals(True)
         self.nav.clear()
-        self._head_item("Настройки")
+        self._head_item(tr("Settings"))
         for key, (title, icon, _sub) in SECTIONS.items():
-            it = QListWidgetItem(nav_icon(icon), title)
+            it = QListWidgetItem(nav_icon(icon), tr(title))
             it.setData(Qt.UserRole, key)
             self.nav.addItem(it)
-        self._head_item("Виджеты", add_button=True)
+        self._head_item(tr("Widgets"), add_button=True)
         icons = {"now_playing": nav_icon("widget"), "battery": nav_icon("battery")}
         for w in self.m.cfg["widgets"]:
             if w.get("type") in WIDGET_TYPES:
@@ -225,7 +226,7 @@ class SettingsWindow(QWidget):
         self._select("startup") if key != "startup" else None
 
     def select_index(self, i: int):
-        """i-й выбираемый пункт меню (для снимков: --page N)."""
+        """The i-th selectable menu item (for screenshots: --page N)."""
         keys = [self.nav.item(j).data(Qt.UserRole) for j in range(self.nav.count())
                 if self.nav.item(j).data(Qt.UserRole)]
         if 0 <= i < len(keys):
@@ -238,7 +239,7 @@ class SettingsWindow(QWidget):
             if w is not None:
                 it.setText(self._widget_label(w))
 
-    # ───────────── открыть / обновить ─────────────
+    # ───────────── open / refresh ─────────────
     def open(self, select: str | None = None):
         self._fill_nav(select or self._current or "startup")
         self.show()
@@ -251,7 +252,7 @@ class SettingsWindow(QWidget):
         system.dark_title_bar(self)
 
     def refresh(self, wid: str):
-        """Значение поменяли не отсюда (меню виджета, панель редактирования) — перерисовать."""
+        """A value was changed elsewhere (widget menu, edit panel): redraw."""
         if not self.isVisible():
             return
         if wid == self._current:
@@ -266,7 +267,7 @@ class SettingsWindow(QWidget):
         if page is None:
             return
         old = self.scroll.takeWidget()
-        if old is not None:  # deleteLater: страницу могли пересобрать из её же кнопки
+        if old is not None:  # deleteLater: the page may be rebuilt by its own button
             old.deleteLater()
         self.scroll.setWidget(page)
 
@@ -288,29 +289,38 @@ class SettingsWindow(QWidget):
         v.addLayout(head)
         return page, v, t
 
-    # ───────────── общие разделы ─────────────
+    # ───────────── general sections ─────────────
     def _section_page(self, key):
         title, _icon, sub = SECTIONS[key]
-        page, v, _t = self._page(title, sub)
+        page, v, _t = self._page(tr(title), tr(sub))
         getattr(self, f"_sec_{key}")(v)
         v.addStretch(1)
         return page
 
     def _sec_startup(self, v):
-        frame, form = card("Автозапуск")
-        auto = SwitchRow("Запускать вместе с Windows", system.autostart_enabled())
+        frame, form = card(tr("Language"))
+        lang = QComboBox()
+        for code, name in [("auto", tr("Same as Windows"))] + i18n.LANGUAGES:
+            lang.addItem(name, code)
+        lang.setCurrentIndex(max(0, lang.findData(self.m.general.get("language", "auto"))))
+        lang.currentIndexChanged.connect(lambda i: self.m.set_general("language", lang.itemData(i)))
+        form.addRow(tr("Interface language"), lang)
+        v.addWidget(frame)
+
+        frame, form = card(tr("Startup"))
+        auto = SwitchRow(tr("Start with Windows"), system.autostart_enabled())
         auto.toggled.connect(self._set_autostart)
         form.addRow(auto)
         v.addWidget(frame)
 
-        frame, form = card("Ярлыки")
+        frame, form = card(tr("Shortcuts"))
         self.sc_label = QLabel()
         form.addRow(self.sc_label)
         row = QHBoxLayout()
         row.setSpacing(8)
-        b_make = QPushButton("Создать ярлыки")
+        b_make = QPushButton(tr("Create shortcuts"))
         b_make.clicked.connect(self._make_shortcuts)
-        b_del = QPushButton("Убрать")
+        b_del = QPushButton(tr("Remove"))
         b_del.clicked.connect(self._remove_shortcuts)
         row.addWidget(b_make)
         row.addWidget(b_del)
@@ -320,7 +330,7 @@ class SettingsWindow(QWidget):
         v.addWidget(frame)
 
     def _sec_player(self, v):
-        frame, form = card("Предпочитаемый плеер")
+        frame, form = card(tr("Preferred player"))
         player = QComboBox()
         player.setEditable(True)
         names = ["Spotify"]
@@ -331,36 +341,36 @@ class SettingsWindow(QWidget):
         player.addItems(names)
         player.setCurrentText(self.m.general.get("preferred_app") or "")
         player.editTextChanged.connect(lambda t: self.m.set_general("preferred_app", t.strip()))
-        form.addRow("Плеер", player)
-        found = ", ".join(self.m.session_ids()) or "ничего"
-        form.addRow(hint_label(f"Если музыка играет в нескольких программах, виджет покажет эту. "
-                               f"Сейчас найдено: {found}."))
+        form.addRow(tr("Player"), player)
+        found = ", ".join(self.m.session_ids()) or tr("nothing")
+        form.addRow(hint_label(tr("If several applications are playing, the widget shows this one. "
+                                  "Found now: {found}.").format(found=found)))
         v.addWidget(frame)
 
-        frame, form = card("Обложки")
-        hires = SwitchRow("Обложки в высоком качестве", bool(self.m.general.get("hires_covers", True)))
+        frame, form = card(tr("Cover art"))
+        hires = SwitchRow(tr("High-quality covers"), bool(self.m.general.get("hires_covers", True)))
         hires.toggled.connect(lambda on: self.m.set_general("hires_covers", on))
         form.addRow(hires)
-        form.addRow(hint_label("Windows отдаёт обложки маленькими (300×300), во весь экран это мыльно. Виджет "
-                               "ищет ту же обложку в iTunes и Deezer (по названию и исполнителю) и берёт её, "
-                               "только если она совпадает с картинкой из плеера. Найденные хранятся на диске "
-                               f"(до {40} МБ)."))
+        form.addRow(hint_label(tr("Windows provides small covers (300×300) that look blurry in full screen. The "
+                                  "widget looks for the same cover in iTunes and Deezer (by title and artist) and "
+                                  "uses it only if it matches the image from the player. Covers are stored on disk "
+                                  "(up to {size} MB).").format(size=40)))
         v.addWidget(frame)
 
     def _sec_weather(self, v):
-        frame, form = card("Погода")
-        w_on = SwitchRow("Показывать погоду", bool(self.m.general.get("weather_enabled", True)))
+        frame, form = card(tr("Weather"))
+        w_on = SwitchRow(tr("Show weather"), bool(self.m.general.get("weather_enabled", True)))
         w_on.toggled.connect(lambda on: self.m.set_general("weather_enabled", on))
         form.addRow(w_on)
         v.addWidget(frame)
 
-        frame, form = card("Город")
+        frame, form = card(tr("City"))
         row = QHBoxLayout()
         self.city_edit = QLineEdit()
-        self.city_edit.setPlaceholderText("например, Москва")
+        self.city_edit.setPlaceholderText(tr("for example, London"))
         self.city_edit.setText((self.m.general.get("weather_place") or "").split(",")[0])
         self.city_edit.returnPressed.connect(self._find_city)
-        b_find = QPushButton("Найти", objectName="primary")
+        b_find = QPushButton(tr("Find"), objectName="primary")
         b_find.clicked.connect(self._find_city)
         row.addWidget(self.city_edit, 1)
         row.addWidget(b_find)
@@ -375,21 +385,21 @@ class SettingsWindow(QWidget):
         v.addWidget(frame)
 
     def _sec_lyrics(self, v):
-        frame, form = card("Кеш текстов")
+        frame, form = card(tr("Lyrics cache"))
         row = QHBoxLayout()
         self.cache_label = QLabel()
-        b_cache = QPushButton("Очистить")
+        b_cache = QPushButton(tr("Clear"))
         b_cache.clicked.connect(self._clear_cache)
         row.addWidget(self.cache_label, 1)
         row.addWidget(b_cache)
         form.addRow(row)
         self._update_cache_label()
         limit = QComboBox()
-        opts = [(0, "без ограничения"), (1, "1 МБ  (≈250 песен)"), (5, "5 МБ  (≈1 200 песен)"),
-                (20, "20 МБ  (≈5 000 песен)"), (100, "100 МБ  (≈25 000 песен)")]
+        opts = [(0, tr("unlimited"))] + [(mb, tr("{size} MB  (≈{songs} songs)").format(size=mb, songs=n)) for mb, n in
+                                         ((1, "250"), (5, "1 200"), (20, "5 000"), (100, "25 000"))]
         cur = int(self.m.general.get("cache_limit_mb") or 0)
         if cur not in [x for x, _ in opts]:
-            opts.append((cur, f"{cur} МБ"))
+            opts.append((cur, tr("{size} MB").format(size=cur)))
         for _x, lbl in opts:
             limit.addItem(lbl)
         limit.setCurrentIndex([x for x, _ in opts].index(cur))
@@ -399,45 +409,45 @@ class SettingsWindow(QWidget):
             self._update_cache_label()
 
         limit.currentIndexChanged.connect(set_limit)
-        form.addRow("Ограничение", limit)
-        form.addRow(hint_label("Тексты берутся с lrclib.net и сохраняются на диск, чтобы не скачивать заново. "
-                               "Когда кеш больше ограничения, удаляются тексты песен, которые дольше всех "
-                               "не играли."))
+        form.addRow(tr("Limit"), limit)
+        form.addRow(hint_label(tr("Lyrics come from lrclib.net and are saved to disk so they are not downloaded again. "
+                                  "When the cache exceeds the limit, the lyrics of the songs played least recently "
+                                  "are removed.")))
         v.addWidget(frame)
 
-    # — запуск —
+    # - startup -
     def _set_autostart(self, on: bool):
         try:
             system.set_autostart(on)
         except Exception as e:
-            QMessageBox.warning(self, APP_NAME, f"Не получилось изменить автозапуск:\n{e}")
+            QMessageBox.warning(self, APP_NAME, tr("Could not change the startup setting:\n{error}").format(error=e))
 
     def _update_shortcut_label(self):
-        self.sc_label.setText("Ярлыки есть в «Пуске» и на рабочем столе." if system.shortcuts_exist()
-                              else "Ярлыков нет.")
+        self.sc_label.setText(tr("Shortcuts exist in the Start menu and on the desktop.") if system.shortcuts_exist()
+                              else tr("There are no shortcuts."))
 
     def _make_shortcuts(self):
         self.setCursor(Qt.WaitCursor)
         ok = system.create_shortcuts()
         self.unsetCursor()
         if not ok:
-            QMessageBox.warning(self, APP_NAME, "Не получилось создать ярлыки. Подробности в log.txt.")
+            QMessageBox.warning(self, APP_NAME, tr("Could not create shortcuts. See log.txt for details."))
         self._update_shortcut_label()
 
     def _remove_shortcuts(self):
         system.remove_shortcuts()
         self._update_shortcut_label()
 
-    # — погода —
+    # - weather -
     def _update_city_label(self):
         g = self.m.general
         if g.get("weather_lat") is None:
-            self.city_label.setText("Город не выбран — погода не показывается. Данные о погоде: open-meteo.com.")
+            self.city_label.setText(tr("No city selected, so the weather is not shown. Weather data: open-meteo.com."))
             return
         wd = self.m.weather.current()
-        now = f", сейчас {fmt_temp(wd['temp'])}" if wd else ""
-        self.city_label.setText(f"Выбран: {g.get('weather_place') or '—'}{now}. Погода обновляется раз в 15 минут "
-                                f"(open-meteo.com).")
+        now = tr(", now {temp}").format(temp=fmt_temp(wd["temp"])) if wd else ""
+        self.city_label.setText(tr("Selected: {place}{now}. The weather is updated every 15 minutes (open-meteo.com).")
+                                .format(place=g.get("weather_place") or "—", now=now))
 
     def _find_city(self):
         name = self.city_edit.text().strip()
@@ -448,13 +458,14 @@ class SettingsWindow(QWidget):
             found = geocode(name)
         except Exception as e:
             found = None
-            QMessageBox.warning(self, APP_NAME, f"Не получилось найти город (нет интернета?):\n{e}")
+            QMessageBox.warning(self, APP_NAME,
+                                tr("Could not find the city (no internet connection?):\n{error}").format(error=e))
         finally:
             self.unsetCursor()
         if found is None:
             return
         if not found:
-            self.city_label.setText(f"«{name}» не найден. Попробуй написать иначе.")
+            self.city_label.setText(tr("“{name}” was not found. Try a different spelling.").format(name=name))
             return
         self._city_results = found
         self.city_choice.clear()
@@ -463,37 +474,41 @@ class SettingsWindow(QWidget):
         self.city_choice.setVisible(len(found) > 1)
         self._pick_city(0)
         if len(found) > 1:
-            self.city_label.setText(self.city_label.text() + " Если не тот — выбери в списке выше.")
+            self.city_label.setText(self.city_label.text() + tr(" Not the right one? Choose from the list above."))
 
     def _pick_city(self, i):
         r = self._city_results[i]
-        # координаты сразу обе, а потом одно изменение — оно и запускает обновление погоды
+        # both coordinates first, then a single change, which is what triggers the weather update
         self.m.general["weather_lat"], self.m.general["weather_lon"] = r["lat"], r["lon"]
         self.m.set_general("weather_place", r["place"])
         self._update_city_label()
 
-    # — кеш —
+    # - cache -
     def _update_cache_label(self):
         n, size = cache_size()
         mb = size / 1024 / 1024
-        self.cache_label.setText(f"Песен: {n}, занято {mb:.1f} МБ" if mb >= 0.1 else
-                                 f"Песен: {n}, занято {size / 1024:.0f} КБ")
+        if mb >= 0.1:
+            text = tr("Songs: {count}, {size} MB used").format(count=n, size=f"{mb:.1f}")
+        else:
+            text = tr("Songs: {count}, {size} KB used").format(count=n, size=f"{size / 1024:.0f}")
+        self.cache_label.setText(text)
 
     def _clear_cache(self):
         clear_cache()
         self._update_cache_label()
 
-    # ───────────── страница виджета ─────────────
+    # ───────────── widget page ─────────────
     def _widget_page(self, wid: str):
         w = self.m.widget_cfg(wid)
         if w is None:
             return None
         cls = WIDGET_TYPES[w["type"]]
-        b_edit = QPushButton("✎  Редактировать на экране", objectName="primary")
+        b_edit = QPushButton(tr("✎  Edit on screen"), objectName="primary")
         b_edit.clicked.connect(lambda: self.m.edit_widget(wid))
-        b_full = QPushButton("⛶  Во весь экран")
+        b_full = QPushButton(tr("⛶  Full screen"))
         b_full.clicked.connect(lambda: self.m.open_fullscreen(wid))
-        page, v, title = self._page(w.get("name") or cls.TITLE, f"Виджет «{cls.TITLE}»", (b_full, b_edit))
+        page, v, title = self._page(w.get("name") or cls.title(),
+                                    tr("“{title}” widget").format(title=cls.title()), (b_full, b_edit))
 
         tabs = split_tabs(cls.fields())
         bar = QFrame(objectName="tabbar")
@@ -507,7 +522,7 @@ class SettingsWindow(QWidget):
         def set_(key, value):
             self.m.set_value(wid, key, value, source=self)
             if key == "name":
-                title.setText(value or cls.TITLE)
+                title.setText(value or cls.title())
             if key in ("name", "enabled"):
                 self._update_nav_labels()
             for u in updaters:
@@ -547,14 +562,14 @@ class SettingsWindow(QWidget):
         v.addStretch(1)
         return page
 
-    # ───────────── добавить / удалить ─────────────
+    # ───────────── add / delete ─────────────
     def _add(self):
-        """«+» — выбрать, какой виджет добавить."""
+        """"+": choose which widget to add."""
         from PySide6.QtGui import QCursor
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
         for type_name, cls in WIDGET_TYPES.items():
-            menu.addAction(cls.TITLE, lambda t=type_name: self._add_type(t))
+            menu.addAction(cls.title(), lambda t=type_name: self._add_type(t))
         menu.exec(QCursor.pos())
 
     def _add_type(self, type_name: str):
@@ -567,11 +582,11 @@ class SettingsWindow(QWidget):
             return
         box = QMessageBox(self)
         box.setWindowTitle(APP_NAME)
-        box.setText(f"Удалить виджет «{w.get('name') or 'без названия'}»?")
-        box.setInformativeText("Его настройки пропадут. Если нужно просто убрать с экрана — "
-                               "выключи «Показывать виджет».")
-        yes = box.addButton("Удалить", QMessageBox.AcceptRole)
-        box.addButton("Отмена", QMessageBox.RejectRole)
+        box.setText(tr("Delete the “{name}” widget?").format(name=w.get("name") or WIDGET_TYPES[w["type"]].title()))
+        box.setInformativeText(tr("Its settings will be lost. To simply remove it from the screen, "
+                                  "turn off “Show widget”."))
+        yes = box.addButton(tr("Delete"), QMessageBox.AcceptRole)
+        box.addButton(tr("Cancel"), QMessageBox.RejectRole)
         box.exec()
         if box.clickedButton() is yes:
             self.m.remove_widget(wid)

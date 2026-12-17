@@ -1,8 +1,8 @@
-"""Виджет «Сейчас играет»: карточка плеера / синхронизированный текст + компактная полоска.
+"""Now playing widget: player card / synchronized lyrics + compact bar.
 
-Раскладка карточки задана в базовых координатах 492×232, масштаб — через painter.scale(k).
-Цвета берутся из Palette (draw.py): без настроек пользователя это стандартная тема.
-Вид по умолчанию проверяется попиксельно (см. DEVELOPMENT.md) — менять его осознанно.
+The card layout uses base coordinates 492×232; scaling is done with painter.scale(k).
+Colors come from Palette (draw.py): without user settings it is the standard theme.
+The default look is verified pixel by pixel (see DEVELOPMENT.md), change it deliberately.
 """
 from __future__ import annotations
 
@@ -17,12 +17,13 @@ from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette,
                     draw_headphones, draw_next,
                     draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
 from .. import lyrics as lyrics_mod
+from ..i18n import format_date, tr
 from ..lyrics import Lyrics
 from ..media import TrackState
 from ..weather import fmt_temp, weather_kind
 from .base import BaseWidget
 
-# карточка
+# card
 W, H = 492.0, 232.0
 COVER = QRectF(21, 21, 190, 190)
 COL_X0, COL_X1 = 228.0, 472.0
@@ -31,20 +32,20 @@ BAR_Y = 128.0
 CTRL_Y = 186.0
 BTN = {"repeat": QPointF(295, CTRL_Y), "prev": QPointF(331, CTRL_Y),
        "toggle": QPointF(367, CTRL_Y), "next": QPointF(403, CTRL_Y)}
-FULL_BTN = QPointF(COVER.right() - 20, COVER.bottom() - 20)  # «во весь экран»: в углу обложки,
-FULL_R = 14.0                                                # видна только при наведении на виджет
+FULL_BTN = QPointF(COVER.right() - 20, COVER.bottom() - 20)  # "full screen": in the corner of the cover,
+FULL_R = 14.0                                                # visible only when hovering over the widget
 LYR_X, LYR_W = 32.0, 410.0
 LYR_ANCHOR = 104.0
 LYR_GAP = 10.5
-LYR_PX = 19            # размер шрифта текста песни
-LYR_GROW = 0.04        # текущая строка чуть увеличивается
-LYR_WRAP = LYR_W / (1 + LYR_GROW)  # переносим с запасом, чтобы увеличенная строка не вылезала
-EMPH_SEC = 0.32        # длительность перехода подсветки между строками
-SPRING_K = 70.0        # «пружина» прокрутки: плавный разгон и торможение без перелёта
+LYR_PX = 19            # lyrics font size
+LYR_GROW = 0.04        # the current line grows slightly
+LYR_WRAP = LYR_W / (1 + LYR_GROW)  # wrap with a margin so that the enlarged line still fits
+EMPH_SEC = 0.32        # duration of the highlight transition between lines
+SPRING_K = 70.0        # scrolling spring: smooth acceleration and braking without overshoot
 
 
 def spring_step(x: float, v: float, target: float, dt: float, k: float = SPRING_K):
-    """Критически затухающая пружина: плавно подводит x к target. → (x, v)"""
+    """Critically damped spring: moves x smoothly towards target. → (x, v)"""
     c = 2.0 * k ** 0.5
     steps = max(1, int(dt / 0.008) + 1)
     h = dt / steps
@@ -54,12 +55,12 @@ def spring_step(x: float, v: float, target: float, dt: float, k: float = SPRING_
     return x, v
 
 
-BOLD_PEN = 1.0         # «жирность» текущей строки: обводка контура, плавно растёт от 0
+BOLD_PEN = 1.0         # weight of the current line: an outline stroke that grows smoothly from 0
 
 
 def text_path(text: str, fnt: QFont, width: float):
-    """Текст с переносами как векторный контур (QPainterPath) и его высота. Контур позволяет
-    плавно «утолщать» строку обводкой — без наложения обычного и жирного шрифтов друг на друга."""
+    """Wrapped text as a vector outline (QPainterPath) and its height. The outline allows a line
+    to become bold gradually with a stroke, without overlaying the regular and bold fonts."""
     lay = QTextLayout(text, fnt)
     opt = QTextOption()
     opt.setWrapMode(QTextOption.WordWrap)
@@ -89,8 +90,8 @@ def smooth(t: float) -> float:
 
 
 def step_emphasis(emph: dict, cur: int, dt: float, sec: float = EMPH_SEC) -> bool:
-    """Плавная подсветка: у текущей строки значение растёт к 1, у прежних падает к 0.
-    Возвращает True, пока что-то меняется."""
+    """Smooth highlight: the value of the current line rises to 1, the others fall to 0.
+    Returns True while something is changing."""
     if cur >= 0 and cur not in emph:
         emph[cur] = 0.0
     moving = False
@@ -105,88 +106,81 @@ def step_emphasis(emph: dict, cur: int, dt: float, sec: float = EMPH_SEC) -> boo
         moving = moving or v != tgt
     return moving
 
-# компактная полоска
+# compact bar
 SW, SH = 300.0, 48.0
 S_COVER = QRectF(7, 7, 34, 34)
 S_X0, S_X1 = 51.0, SW - 14.0
 S_BAR_Y = 41.5
-# «эквалайзер» справа в полоске, пока играет музыка
+# equalizer on the right side of the bar while music is playing
 EQ_X0, EQ_BOTTOM, EQ_W, EQ_STEP, EQ_MAX = SW - 30.0, 33.0, 3.0, 5.5, 17.0
-EQ_WAVES = ((7.1, 0.0, 11.3, 1.7), (9.4, 2.1, 5.9, 0.4), (6.3, 4.2, 13.1, 2.9))  # частоты и фазы столбиков
+EQ_WAVES = ((7.1, 0.0, 11.3, 1.7), (9.4, 2.1, 5.9, 0.4), (6.3, 4.2, 13.1, 2.9))  # bar frequencies and phases
 
 
 def eq_height(i: int, t: float) -> float:
-    """0…1: смесь двух синусоид с разными частотами — выглядит как «живой» эквалайзер."""
+    """0…1: a mix of two sine waves with different frequencies that looks like a live equalizer."""
     import math
     w1, p1, w2, p2 = EQ_WAVES[i]
     v = 0.5 + 0.32 * math.sin(t * w1 + p1) + 0.18 * math.sin(t * w2 + p2)
     return min(1.0, max(0.0, v))
 
-MARGIN = 24  # отступ от края экрана по умолчанию
+MARGIN = 24  # default distance from the screen edge
 COLOR_KEYS = ("color_bg", "color_text", "color_accent")
 
-# экран «ничего не играет»: часы, дата, погода, последний трек
+# idle screen: clock, date, weather, last track
 I_COVER = QRectF(32, 156, 52, 52)
 I_TEXT_X = 98.0
 I_PLAY = QPointF(447, 182)
-WEEKDAYS = ("понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье")
-MONTHS = ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября",
-          "октября", "ноября", "декабря")
-
-
-def ru_date(t=None) -> str:
-    lt = time.localtime(t)
-    return f"{WEEKDAYS[lt.tm_wday]}, {lt.tm_mday} {MONTHS[lt.tm_mon - 1]}"
 
 
 class NowPlayingWidget(BaseWidget):
     TYPE = "now_playing"
-    TITLE = "Сейчас играет"
+    TITLE = "Now Playing"
     BASE_W, BASE_H = W, H
     DEFAULTS = {
         "font_family": "Segoe UI",
-        "bg_opacity": 246 / 255,       # непрозрачность фона карточки
-        "corner_radius": 15,           # скругление углов карточки
-        "color_bg": None,              # None — цвета стандартной темы
+        "bg_opacity": 246 / 255,       # opacity of the card background
+        "corner_radius": 15,           # corner radius of the card
+        "color_bg": None,              # None: colors of the standard theme
         "color_text": None,
         "color_accent": None,
-        "lyrics_offset_ms": 0,         # >0 — текст раньше, <0 — позже
+        "lyrics_offset_ms": 0,         # >0: lyrics earlier, <0: later
         "start_in_lyrics": False,
-        "compact": False,              # сворачиваться в полоску
-        "compact_expand": "hover",     # hover — разворачивать при наведении, click — по клику
-        "compact_opacity": 0.75,       # непрозрачность полоски
-        "weather_in_player": True,     # маленькая погода в углу плеера
-        "battery_in_player": True,     # заряд подключённых Bluetooth-наушников в углу плеера
+        "compact": False,              # collapse into a bar
+        "compact_expand": "hover",     # hover: expand on hover, click: expand on click
+        "compact_opacity": 0.75,       # opacity of the bar
+        "weather_in_player": True,     # small weather indicator in the corner of the player
+        "battery_in_player": True,     # battery of connected Bluetooth headphones in the corner of the player
     }
     FIELDS = [
-        {"section": "Цвета", "tab": "Вид"},
-        {"key": "color_bg", "label": "Фон", "kind": "color", "default": DEFAULT_BG},
-        {"key": "color_accent", "label": "Акцент", "kind": "color", "default": DEFAULT_ACCENT,
-         "hint": "прогресс, текущая строка текста, кнопка повтора"},
-        {"key": "color_text", "label": "Текст", "kind": "color", "default": DEFAULT_TEXT,
-         "hint": "название и кнопки; исполнитель, время и строки текста — оттенки этого цвета"},
-        {"key": "reset_colors", "label": "", "kind": "action", "text": "Сбросить цвета"},
-        {"section": "Форма и шрифт"},
-        {"key": "corner_radius", "label": "Скругление углов", "kind": "slider", "min": 0, "max": 40, "step": 1,
+        {"section": "Colors", "tab": "Appearance"},
+        {"key": "color_bg", "label": "Background", "kind": "color", "default": DEFAULT_BG},
+        {"key": "color_accent", "label": "Accent", "kind": "color", "default": DEFAULT_ACCENT,
+         "hint": "progress bar, current lyrics line, repeat button"},
+        {"key": "color_text", "label": "Text", "kind": "color", "default": DEFAULT_TEXT,
+         "hint": "title and buttons; the artist, time and lyrics lines use shades of this color"},
+        {"key": "reset_colors", "label": "", "kind": "action", "text": "Reset colors"},
+        {"section": "Shape and font"},
+        {"key": "corner_radius", "label": "Corner radius", "kind": "slider", "min": 0, "max": 40, "step": 1,
          "unit": " px"},
-        {"key": "bg_opacity", "label": "Непрозрачность фона", "kind": "slider", "min": 40, "max": 100, "step": 1,
+        {"key": "bg_opacity", "label": "Background opacity", "kind": "slider", "min": 40, "max": 100, "step": 1,
          "unit": "%", "factor": 0.01},
-        {"key": "font_family", "label": "Шрифт", "kind": "font"},
-        {"key": "weather_in_player", "label": "", "kind": "bool", "text": "Маленькая погода в углу плеера"},
+        {"key": "font_family", "label": "Font", "kind": "font"},
+        {"key": "weather_in_player", "label": "", "kind": "bool",
+         "text": "Small weather indicator in the corner of the player"},
         {"key": "battery_in_player", "label": "", "kind": "bool",
-         "text": "Заряд Bluetooth-наушников в углу плеера (когда подключены)"},
-        {"section": "Полоска", "tab": "Компактный режим"},
+         "text": "Bluetooth headphones battery in the corner of the player (when connected)"},
+        {"section": "Compact bar", "tab": "Compact mode"},
         {"key": "compact", "label": "", "kind": "bool",
-         "text": "Сворачивать в маленькую полупрозрачную полоску, когда не нужен"},
-        {"key": "compact_expand", "label": "Разворачивать", "kind": "choice", "enabled_if": "compact",
-         "options": [("hover", "при наведении курсора"), ("click", "по клику")]},
-        {"key": "compact_opacity", "label": "Видимость полоски", "kind": "slider",
+         "text": "Collapse into a small translucent bar when not in use"},
+        {"key": "compact_expand", "label": "Expand", "kind": "choice", "enabled_if": "compact",
+         "options": [("hover", "on hover"), ("click", "on click")]},
+        {"key": "compact_opacity", "label": "Bar opacity", "kind": "slider",
          "min": 25, "max": 100, "step": 5, "unit": "%", "factor": 0.01, "enabled_if": "compact"},
-        {"section": "Текст песни", "tab": "Текст песни"},
-        {"key": "start_in_lyrics", "label": "При запуске показывать", "kind": "choice",
-         "options": [(False, "плеер"), (True, "текст песни")]},
-        {"key": "lyrics_offset_ms", "label": "Сдвиг текста", "kind": "seconds", "min": -5.0, "max": 5.0,
-         "step": 0.25, "hint": "больше нуля — строки появляются раньше, меньше — позже"},
+        {"section": "Lyrics", "tab": "Lyrics"},
+        {"key": "start_in_lyrics", "label": "Show at startup", "kind": "choice",
+         "options": [(False, "player"), (True, "lyrics")]},
+        {"key": "lyrics_offset_ms", "label": "Lyrics offset", "kind": "seconds", "min": -5.0, "max": 5.0,
+         "step": 0.25, "hint": "above zero: lines appear earlier; below zero: later"},
     ]
     EDIT_KEYS = ["layer", "size", "size_top", "color_bg", "color_accent", "color_text", "reset_colors",
                  "corner_radius", "bg_opacity", "compact"]
@@ -201,8 +195,8 @@ class NowPlayingWidget(BaseWidget):
         self.lyr_layout: list = []
         self.lyr_total = 0.0
         self.scroll = 0.0
-        self.scroll_v = 0.0             # скорость прокрутки (пружина)
-        self.emph: dict = {}            # плавная подсветка строк: индекс → 0..1
+        self.scroll_v = 0.0             # scrolling speed (spring)
+        self.emph: dict = {}            # smooth line highlight: index → 0..1
         self.manual_scroll_until = 0.0
         self.manual_scroll = 0.0
         self.mode = "lyrics" if cfg.get("start_in_lyrics") else "player"
@@ -211,10 +205,10 @@ class NowPlayingWidget(BaseWidget):
         self.error = None
         self.expanded = False
         self.pal = Palette(cfg)
-        self.full_btn_alpha = 0.0       # видимость кнопки «во весь экран» на обложке
-        self.eq_level = 0.0             # «громкость» эквалайзера в полоске: 1 — играет, 0 — пауза
-        self.battery: list = []         # подключённые наушники с зарядом
-        self.last_track = None          # экран «ничего не играет»
+        self.full_btn_alpha = 0.0       # visibility of the full-screen button on the cover
+        self.eq_level = 0.0             # equalizer level in the bar: 1 while playing, 0 when paused
+        self.battery: list = []         # connected headphones with a battery level
+        self.last_track = None          # idle screen
         self.idle_cover: QPixmap | None = None
         self.weather = None
         self._last_tick = time.monotonic()
@@ -254,7 +248,7 @@ class NowPlayingWidget(BaseWidget):
     def radius(self) -> float:
         return max(0.0, min(60.0, float(self.cfg.get("corner_radius", 15))))
 
-    # ───────────── геометрия ─────────────
+    # ───────────── geometry ─────────────
     @property
     def collapsed(self) -> bool:
         return bool(self.cfg.get("compact")) and not self.expanded and not self.editing
@@ -277,11 +271,11 @@ class NowPlayingWidget(BaseWidget):
             g = QGuiApplication.primaryScreen().availableGeometry()
             return QRect(g.right() - s.width() - MARGIN + 1, g.top() + MARGIN, s.width(), s.height())
         r = QRect(int(x), int(y), s.width(), s.height())
-        return self.clamp_into(r, self._avail(r.center()))  # карточка всегда целиком на экране
+        return self.clamp_into(r, self._avail(r.center()))  # the card is always fully on the screen
 
     def _anchor(self, r: QRect):
-        """Полоска прижимается к тому углу карточки, который ближе к краю экрана,
-        поэтому карточка раскрывается «внутрь» экрана."""
+        """The bar is attached to the card corner closest to the screen edge,
+        so the card expands towards the inside of the screen."""
         g = self._avail(r.center())
         return r.center().x() > g.center().x(), r.center().y() > g.center().y()
 
@@ -342,11 +336,11 @@ class NowPlayingWidget(BaseWidget):
         self.hover = None
         super().set_editing(on)
         if not on and self.cfg.get("compact") and self.geometry().contains(QCursor.pos()):
-            self.expanded = True  # курсор над виджетом — не схлопываем сразу
+            self.expanded = True  # the cursor is over the widget: do not collapse at once
             self.apply_geometry()
             self._leave_timer.start()
 
-    # ───────────── компактный режим ─────────────
+    # ───────────── compact mode ─────────────
     def expand(self):
         if not self.collapsed:
             return
@@ -385,7 +379,7 @@ class NowPlayingWidget(BaseWidget):
         if self.cfg.get("compact") and self.expanded and not self.editing:
             self._leave_timer.start()
 
-    # ───────────── данные ─────────────
+    # ───────────── data ─────────────
     def cur_pos(self) -> float:
         p = self.base_pos
         if self.state.playing:
@@ -458,7 +452,7 @@ class NowPlayingWidget(BaseWidget):
 
     @property
     def idle(self) -> bool:
-        """Ничего не играет — показываем часы, погоду и последний трек."""
+        """Nothing is playing: show the clock, the weather and the last track."""
         return not self.state.has_session and not self.error
 
     def _layout_lyrics(self):
@@ -498,12 +492,12 @@ class NowPlayingWidget(BaseWidget):
             i = max(0, self.current_line())
             top, h, _ = self.lyr_layout[i]
             return top + h / 2 - LYR_ANCHOR
-        # обычный текст без таймингов — листаем пропорционально прогрессу
+        # plain lyrics without timing: scroll in proportion to the progress
         dur = self.state.duration
         frac = (self.cur_pos() / dur) if dur > 0 else 0.0
         return -40 + frac * max(0.0, self.lyr_total - 120)
 
-    # ───────────── цикл ─────────────
+    # ───────────── loop ─────────────
     def tick(self):
         now = time.monotonic()
         dt = min(0.1, now - self._last_tick)
@@ -511,7 +505,7 @@ class NowPlayingWidget(BaseWidget):
         if self.fade < 1.0:
             self.fade = min(1.0, self.fade + dt / 0.18)
         animating = self.fade < 1.0
-        # кнопка на обложке: видна, пока курсор над виджетом (в режиме плеера)
+        # button on the cover: visible while the cursor is over the widget (in player mode)
         want = 1.0 if (self.underMouse() and self.mode == "player" and not self.collapsed
                        and not self.idle and not self.editing) else 0.0
         if self.full_btn_alpha != want:
@@ -522,26 +516,26 @@ class NowPlayingWidget(BaseWidget):
         eq_active = False
         if self.collapsed and not self.idle:
             want_eq = 1.0 if self.state.playing else 0.0
-            if self.eq_level != want_eq:  # плавно оживает при старте и опадает на паузе
+            if self.eq_level != want_eq:  # comes alive smoothly on play and settles on pause
                 step = dt / 0.45
                 self.eq_level = min(want_eq, self.eq_level + step) if want_eq > self.eq_level \
                     else max(want_eq, self.eq_level - step)
             eq_active = self.eq_level > 0
         if self.mode == "lyrics" and not self.collapsed:
             target = self._lyrics_target()
-            adt = min(dt, 1 / 30)  # после «сна» таймера первый шаг не должен быть рывком
+            adt = min(dt, 1 / 30)  # after the timer has slept, the first step must not be a jump
             self.scroll, self.scroll_v = spring_step(self.scroll, self.scroll_v, target, adt)
             if abs(target - self.scroll) < 0.05 and abs(self.scroll_v) < 0.5:
                 self.scroll, self.scroll_v = target, 0.0
             moving = step_emphasis(self.emph, self.current_line(), adt)
             animating = animating or moving or abs(target - self.scroll) > 0.05
-        # без анимации перерисовываем реже — меньше нагрузка на процессор
+        # without animation repaint less often to reduce the CPU load
         if animating or self.press:
             interval = 16
         elif eq_active:
-            interval = 33  # эквалайзеру хватает 30 кадров/с
+            interval = 33  # 30 frames per second are enough for the equalizer
         elif self.mode == "lyrics" or self.collapsed:
-            # просыпаемся ровно к смене строки, чтобы первый кадр перехода не опоздал
+            # wake up exactly at the line change so that the first transition frame is not late
             interval = min(100, self._ms_to_next_line())
         else:
             interval = 250
@@ -549,7 +543,7 @@ class NowPlayingWidget(BaseWidget):
             self.timer.setInterval(interval)
         self.update()
 
-    # ───────────── рисование ─────────────
+    # ───────────── painting ─────────────
     def _card_color(self) -> QColor:
         c = QColor(self.pal.bg)
         c.setAlpha(int(255 * min(1.0, max(0.0, float(self.cfg.get("bg_opacity", 246 / 255))))))
@@ -599,10 +593,10 @@ class NowPlayingWidget(BaseWidget):
     def _titles(self):
         st = self.state
         if self.error:
-            return "Нет доступа к медиа Windows", "подробности в log.txt"
+            return tr("No access to Windows media controls"), tr("see log.txt for details")
         if not st.has_session:
-            return "Ничего не играет", "включи музыку в любом плеере"
-        return st.title or "Без названия", st.artist
+            return tr("Nothing is playing"), tr("play music in any player")
+        return st.title or tr("Untitled"), st.artist
 
     def _paint_player(self, p: QPainter):
         st, pal = self.state, self.pal
@@ -619,7 +613,7 @@ class NowPlayingWidget(BaseWidget):
         a = QFontMetricsF(self.f_artist).elidedText(artist, Qt.ElideRight, col_w)
         p.drawText(QRectF(COL_X0, 91, col_w, 22), Qt.AlignLeft | Qt.AlignVCenter, a)
 
-        # прогресс
+        # progress
         dur = st.duration
         pos = self.cur_pos()
         frac = (pos / dur) if dur > 0 else 0.0
@@ -641,7 +635,7 @@ class NowPlayingWidget(BaseWidget):
         p.drawText(QRectF(COL_X1 - 120, 139, 120, 24), Qt.AlignRight | Qt.AlignVCenter,
                    fmt_time(dur) if dur > 0 else "--:--")
 
-        # кнопки
+        # buttons
         def col(name, base=pal.icon):
             if self.press and self.press["target"] == name:
                 return QColor(base).darker(125)
@@ -659,8 +653,8 @@ class NowPlayingWidget(BaseWidget):
         self._paint_corner_weather(p)
 
     def _paint_full_button(self, p: QPainter):
-        """Кнопка «во весь экран» поверх угла обложки: тёмный полупрозрачный кружок со значком.
-        Плавно появляется, когда курсор над виджетом, и прячется, когда уходит."""
+        """Full-screen button over the corner of the cover: a dark translucent circle with an icon.
+        Fades in while the cursor is over the widget and fades out when it leaves."""
         a = smooth(self.full_btn_alpha)
         if a <= 0.01:
             return
@@ -677,8 +671,8 @@ class NowPlayingWidget(BaseWidget):
         p.restore()
 
     def _paint_corner_weather(self, p: QPainter):
-        """«Еле заметные детали» в правом верхнем углу, справа налево от ноты:
-        погода (значок и температура), затем заряд наушников (если подключены)."""
+        """Subtle details in the top right corner, from right to left starting at the note:
+        the weather (icon and temperature), then the headphone battery (if connected)."""
         fm = QFontMetricsF(self.f_w_small)
         right = NOTE_C.x() - 20
         y = NOTE_C.y()
@@ -710,14 +704,14 @@ class NowPlayingWidget(BaseWidget):
         self.update()
 
     def _paint_idle(self, p: QPainter):
-        """Ничего не играет: крупные часы и дата, погода справа, внизу — последний трек."""
+        """Nothing is playing: a large clock and date, the weather on the right, the last track below."""
         pal = self.pal
         p.setFont(self.f_clock)
         p.setPen(pal.title)
         p.drawText(QRectF(30, 24, 300, 76), Qt.AlignLeft | Qt.AlignVCenter, time.strftime("%H:%M"))
         p.setFont(self.f_date)
         p.setPen(pal.artist)
-        p.drawText(QRectF(33, 96, 300, 24), Qt.AlignLeft | Qt.AlignVCenter, ru_date())
+        p.drawText(QRectF(33, 96, 300, 24), Qt.AlignLeft | Qt.AlignVCenter, format_date())
 
         wd = self.weather
         if wd:
@@ -733,11 +727,11 @@ class NowPlayingWidget(BaseWidget):
         if not lt:
             p.setFont(self.f_i_sub)
             p.setPen(pal.time)
-            p.drawText(QRectF(32, 150, 420, 60), Qt.AlignLeft | Qt.AlignVCenter, "Включи музыку в любом плеере")
+            p.drawText(QRectF(32, 150, 420, 60), Qt.AlignLeft | Qt.AlignVCenter, tr("Play music in any player"))
             return
         p.setFont(self.f_i_label)
         p.setPen(pal.time)
-        p.drawText(QRectF(32, 130, 300, 20), Qt.AlignLeft | Qt.AlignVCenter, "Недавно играло")
+        p.drawText(QRectF(32, 130, 300, 20), Qt.AlignLeft | Qt.AlignVCenter, tr("Recently played"))
         path = QPainterPath()
         r = self.radius * 0.55
         path.addRoundedRect(I_COVER, r, r)
@@ -769,15 +763,15 @@ class NowPlayingWidget(BaseWidget):
         pal = self.pal
         clip = QRectF(16, 12, W - 32, H - 22)
         status_text = {
-            "loading": "Ищу текст…", "none": "Текст не найден", "error": "Не удалось загрузить текст",
-            "instrumental": "Инструментал ♪",
+            "loading": tr("Searching for lyrics…"), "none": tr("Lyrics not found"),
+            "error": tr("Could not load lyrics"), "instrumental": tr("Instrumental ♪"),
         }.get(self.lyrics.status)
         if not self.state.has_session:
-            status_text = "Ничего не играет"
+            status_text = tr("Nothing is playing")
         if status_text or not self.lyr_layout:
             p.setFont(self.f_status)
             p.setPen(pal.time)
-            p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter, status_text or "Текст не найден")
+            p.drawText(QRectF(0, 0, W, H), Qt.AlignCenter, status_text or tr("Lyrics not found"))
             return
 
         p.save()
@@ -802,7 +796,7 @@ class NowPlayingWidget(BaseWidget):
             if not synced:
                 p.fillPath(path.translated(LYR_X, dy), pal.lyr_next)
                 continue
-            # плавная подсветка: цвет перетекает в акцент, строка «утолщается» и чуть растёт
+            # smooth highlight: the color flows into the accent, the line gets bolder and grows slightly
             e = smooth(self.emph.get(i, 0.0))
             base = pal.lyr_past if i < cur else pal.lyr_next
             color = _mix(base, pal.lyr_cur, e) if e > 0 else base
@@ -820,8 +814,8 @@ class NowPlayingWidget(BaseWidget):
         p.restore()
 
     def _paint_strip(self, p: QPainter):
-        """Компактная полоска: мини-обложка, название/исполнитель (или текущая строка текста)
-        и тонкий прогресс. Полупрозрачная, чтобы не мешать."""
+        """Compact bar: a tiny cover, the title and artist (or the current lyrics line)
+        and a thin progress bar. Translucent, so that it does not distract."""
         pal = self.pal
         p.setOpacity(float(self.cfg.get("compact_opacity", 0.75)) * (0.5 + 0.5 * self.fade))
         r = min(self.radius * 0.8, SH / 2)
@@ -831,7 +825,7 @@ class NowPlayingWidget(BaseWidget):
         p.setPen(QPen(C_BORDER, 1))
         p.drawPath(body)
 
-        if self.idle:  # ничего не играет: значок погоды, время и дата
+        if self.idle:  # nothing is playing: weather icon, time and date
             w = S_X1 - S_X0
             wd = self.weather
             if wd:
@@ -845,13 +839,13 @@ class NowPlayingWidget(BaseWidget):
             p.setFont(self.f_s_sub)
             p.setPen(pal.artist)
             p.drawText(QRectF(S_X0, 24, w, 16), Qt.AlignLeft | Qt.AlignVCenter,
-                       QFontMetricsF(self.f_s_sub).elidedText(ru_date(), Qt.ElideRight, w))
+                       QFontMetricsF(self.f_s_sub).elidedText(format_date(), Qt.ElideRight, w))
             return
 
         self._paint_cover(p, S_COVER, self.radius * 0.47, 1.0)
 
         st = self.state
-        w = EQ_X0 - 8 - S_X0  # справа место под эквалайзер
+        w = EQ_X0 - 8 - S_X0  # room for the equalizer on the right
         self._paint_eq(p)
         line1, line2 = self._titles()
         c1, f1 = pal.title, self.f_s_title
@@ -871,7 +865,7 @@ class NowPlayingWidget(BaseWidget):
 
         dur = st.duration
         frac = (self.cur_pos() / dur) if dur > 0 else 0.0
-        bw = S_X1 - S_X0  # полоска прогресса — во всю ширину, под эквалайзером тоже
+        bw = S_X1 - S_X0  # the progress bar takes the full width, also under the equalizer
         p.setPen(Qt.NoPen)
         p.setBrush(pal.track)
         p.drawRoundedRect(QRectF(S_X0, S_BAR_Y - 1, bw, 2), 1, 1)
@@ -880,7 +874,7 @@ class NowPlayingWidget(BaseWidget):
             p.drawRoundedRect(QRectF(S_X0, S_BAR_Y - 1, max(2.0, bw * frac), 2), 1, 1)
 
     def _paint_eq(self, p: QPainter):
-        """Три столбика справа в полоске: «танцуют», пока играет, и опадают на паузе."""
+        """Three bars on the right side: they dance while music is playing and settle on pause."""
         lvl = smooth(self.eq_level)
         t = time.monotonic()
         p.save()
@@ -891,7 +885,7 @@ class NowPlayingWidget(BaseWidget):
             p.drawRoundedRect(QRectF(EQ_X0 + i * EQ_STEP, EQ_BOTTOM - h, EQ_W, h), 1.5, 1.5)
         p.restore()
 
-    # ───────────── мышь ─────────────
+    # ───────────── mouse ─────────────
     def _to_base(self, pos) -> QPointF:
         return QPointF(pos.x() / self.k, pos.y() / self.k)
 
@@ -902,7 +896,7 @@ class NowPlayingWidget(BaseWidget):
         if (pt - NOTE_C).manhattanLength() < 22:
             return "note"
         if self.editing:
-            return "card"  # в редактировании кнопки не нажимаются, виджет просто двигается
+            return "card"  # while editing, buttons are not pressed, the widget just moves
         if self.idle:
             if self.manager.can_play_last() and abs(pt.x() - I_PLAY.x()) <= 18 and abs(pt.y() - I_PLAY.y()) <= 18:
                 return "idle_play"
@@ -924,7 +918,7 @@ class NowPlayingWidget(BaseWidget):
         h = self.hit_at(e.position())
         if h != self.hover:
             self.hover = h
-            self.setToolTip("Во весь экран (или двойной клик по обложке)" if h == "fullscreen" else "")
+            self.setToolTip(tr("Full screen (or double-click the cover)") if h == "fullscreen" else "")
         if self.editing:
             self.setCursor(Qt.PointingHandCursor if h == "note" else Qt.SizeAllCursor)
         else:
@@ -932,7 +926,7 @@ class NowPlayingWidget(BaseWidget):
 
     def on_click(self, t: str, pos):
         if self.editing:
-            if t == "note":  # посмотреть, как выглядит текст песни в новых цветах
+            if t == "note":  # preview how the lyrics look in the new colors
                 self.toggle_mode()
             return
         if t == "strip":
@@ -955,7 +949,7 @@ class NowPlayingWidget(BaseWidget):
                 self.base_pos, self.base_t = sec, time.monotonic()
                 self.manager.command("seek", sec)
         elif self.idle and t == "card":
-            pass  # без музыки переключать плеер/текст незачем — изменение было бы невидимым
+            pass  # without music there is no point in switching player/lyrics: the change would be invisible
         else:
             self.toggle_mode()
 
@@ -971,48 +965,48 @@ class NowPlayingWidget(BaseWidget):
         self.fade = 0.0
         self.scroll, self.scroll_v = self._lyrics_target(), 0.0
         cur = self.current_line()
-        self.emph = {cur: 1.0} if cur >= 0 else {}  # при открытии текста — без «вспышки»
+        self.emph = {cur: 1.0} if cur >= 0 else {}  # no flash when the lyrics open
         self.manual_scroll_until = 0.0
 
-    # ───────────── меню ─────────────
+    # ───────────── menu ─────────────
     def _fill_menu(self):
         m = self.menu
         m.clear()
-        m.addAction("Показать текст" if self.mode == "player" else "Показать плеер", self.toggle_mode)
-        comp = m.addAction("Компактный режим")
+        m.addAction(tr("Show lyrics") if self.mode == "player" else tr("Show player"), self.toggle_mode)
+        comp = m.addAction(tr("Compact mode"))
         comp.setCheckable(True)
         comp.setChecked(bool(self.cfg.get("compact")))
         comp.toggled.connect(lambda on: self.set_value("compact", on))
 
         key = self.size_key()
-        size = m.addMenu("Размер поверх окон" if key == "size_top" else "Размер на рабочем столе")
+        size = m.addMenu(tr("Size on top of windows") if key == "size_top" else tr("Size on the desktop"))
         for val in (0.6, 0.8, 1.0, 1.25, 1.5):
-            a = size.addAction(f"{round(val * 100)}%" + ("  (стандартный)" if val == 1.0 else ""))
+            a = size.addAction(f"{round(val * 100)}%" + (tr("  (standard)") if val == 1.0 else ""))
             a.setCheckable(True)
             a.setChecked(abs(self.cur_size() - val) < 0.01)
             a.triggered.connect(lambda _=False, v=val, k=key: self.set_value(k, v))
 
         off = self.cfg.get("lyrics_offset_ms", 0)
-        sync = m.addMenu(f"Сдвиг текста: {off / 1000:+.2f} с")
-        sync.addAction("Текст раньше на 0.25 с", lambda: self.set_value("lyrics_offset_ms", off + 250))
-        sync.addAction("Текст позже на 0.25 с", lambda: self.set_value("lyrics_offset_ms", off - 250))
-        sync.addAction("Сбросить", lambda: self.set_value("lyrics_offset_ms", 0))
-        lyr = m.addMenu("Текст песни")
+        sync = m.addMenu(tr("Lyrics offset: {value} s").format(value=f"{off / 1000:+.2f}"))
+        sync.addAction(tr("Lyrics 0.25 s earlier"), lambda: self.set_value("lyrics_offset_ms", off + 250))
+        sync.addAction(tr("Lyrics 0.25 s later"), lambda: self.set_value("lyrics_offset_ms", off - 250))
+        sync.addAction(tr("Reset"), lambda: self.set_value("lyrics_offset_ms", 0))
+        lyr = m.addMenu(tr("Lyrics"))
         has_track = self.state.has_session and bool(self.state.title)
-        for text, fn in (("Другой вариант текста…", self.manager.open_lyrics_dialog),
-                         ("Редактировать вручную…", lambda: self.manager.edit_lyrics(self.state, self.lyrics)),
-                         ("Вернуть автоматический", lambda: self.manager.reset_lyrics(self.state)),
-                         ("Перезагрузить", lambda: self.manager.reload_lyrics(self.state))):
+        for text, fn in ((tr("Choose another version…"), self.manager.open_lyrics_dialog),
+                         (tr("Edit manually…"), lambda: self.manager.edit_lyrics(self.state, self.lyrics)),
+                         (tr("Restore automatic choice"), lambda: self.manager.reset_lyrics(self.state)),
+                         (tr("Reload"), lambda: self.manager.reload_lyrics(self.state))):
             a = lyr.addAction(text, fn)
             a.setEnabled(has_track)
         lyr.actions()[2].setEnabled(has_track and (lyrics_mod.has_custom(self.state.artist, self.state.title)
                                                    or lyrics_mod.is_pinned(self.state.artist, self.state.title)))
-        m.addAction("⛶  Во весь экран", lambda: self.manager.open_fullscreen(self.cfg["id"]))
+        m.addAction(tr("⛶  Full screen"), lambda: self.manager.open_fullscreen(self.cfg["id"]))
         self.add_common_menu(m)
 
     def mouseDoubleClickEvent(self, e):
-        """Двойной клик по обложке — во весь экран. (Одиночный клик перед этим уже переключил
-        плеер/текст — возвращаем как было.)"""
+        """Double click on the cover: full screen. (The single click before it has already switched
+        player/lyrics, so switch back.)"""
         if e.button() != Qt.LeftButton or self.collapsed or self.editing:
             return
         pt = self._to_base(e.position())

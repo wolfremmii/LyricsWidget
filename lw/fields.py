@@ -1,7 +1,7 @@
-"""Поля настроек по описанию из FIELDS виджета. Общие для окна настроек и панели редактирования.
+"""Settings fields built from a widget's FIELDS. Shared by the settings window and the edit panel.
 
 kind: text | bool | choice | slider (min/max/step/unit/factor, fallback) | seconds | font | color | action
-Разметка: {"section": "Заголовок карточки", "tab": "Вкладка"} — начинает карточку (и вкладку).
+Layout: {"section": "Card title", "tab": "Tab"} starts a card (and a tab).
 """
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QComboBox, QDialog, QDoubleSpinBox, QFontComboBox,
                                QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
+
+from .i18n import tr
 
 ACCENT = QColor(128, 144, 173)
 
@@ -22,7 +24,7 @@ def hint_label(text: str) -> QLabel:
 
 
 class Switch(QAbstractButton):
-    """Переключатель-«таблетка» вместо галочки, с короткой анимацией."""
+    """A pill-shaped switch instead of a checkbox, with a short animation."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -70,7 +72,7 @@ class Switch(QAbstractButton):
 
 
 class SwitchRow(QWidget):
-    """Текст слева, переключатель справа; клик по тексту тоже переключает."""
+    """Text on the left, switch on the right; clicking the text toggles it too."""
 
     def __init__(self, text: str, checked: bool):
         super().__init__()
@@ -102,7 +104,7 @@ def _swatch(c: QColor) -> QIcon:
 
 
 def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
-    """Создаёт редактор поля. on_set(key, value) — новое значение, on_action(key) — кнопка-действие."""
+    """Creates a field editor. on_set(key, value): new value, on_action(key): action button."""
     key, kind = f.get("key"), f["kind"]
     val = cfg.get(key)
     if val is None and f.get("fallback"):
@@ -110,6 +112,7 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
 
     if kind == "text":
         e = QLineEdit(val or "")
+        e.setPlaceholderText(f.get("placeholder", ""))
         e.textChanged.connect(lambda t: on_set(key, t))
         return e
 
@@ -158,7 +161,7 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
         sp.setRange(f.get("min", -10.0), f.get("max", 10.0))
         sp.setSingleStep(f.get("step", 0.25))
         sp.setDecimals(2)
-        sp.setSuffix(" с")
+        sp.setSuffix(tr(" s"))
         sp.setValue((val or 0) / 1000.0)
         sp.valueChanged.connect(lambda x: on_set(key, int(round(x * 1000))))
         return sp
@@ -182,12 +185,12 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
         def show():
             c = cur_color()
             b.setIcon(_swatch(c))
-            b.setText("  " + c.name().upper() + ("" if state["v"] else "   · по умолчанию"))
+            b.setText("  " + c.name().upper() + ("" if state["v"] else tr("   · default")))
 
         def pick():
             old = state["v"]
             dlg = QColorDialog(cur_color(), b.window())
-            dlg.setWindowTitle(f"Цвет: {f.get('label', '')}")
+            dlg.setWindowTitle(tr("Color: {name}").format(name=f.get("label", "")))
 
             def live(c):
                 if c.isValid():
@@ -219,12 +222,12 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
         h.addStretch(1)
         return box
 
-    return QLabel(f"(неизвестное поле {kind})")
+    return QLabel(tr("(unknown field {kind})").format(kind=kind))
 
 
 def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, section_label=None):
-    """Заполняет QFormLayout полями. Поля с enabled_if включаются/выключаются по значению другого поля.
-    Возвращает функцию, которую надо звать после каждого изменения (обновляет enabled_if)."""
+    """Fills a QFormLayout with fields. Fields with enabled_if follow the value of another field.
+    Returns a function to call after every change (it updates enabled_if)."""
     deps = []
     for f in fields:
         if "section" in f:
@@ -236,7 +239,7 @@ def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, se
         if label is not None:
             form.addRow(label, field)
         else:
-            form.addRow(field)  # переключатели и кнопки — на всю ширину
+            form.addRow(field)  # switches and buttons take the full width
         parts = [field] + ([label] if label is not None else [])
         if f.get("hint"):
             hint = hint_label(f["hint"])
@@ -255,7 +258,7 @@ def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, se
 
 
 def card(title: str | None = None):
-    """Карточка-группа: рамка со скруглением, заголовок и форма внутри. → (frame, form)"""
+    """Group card: a rounded frame with a title and a form inside. → (frame, form)"""
     frame = QFrame()
     frame.setObjectName("card")
     v = QVBoxLayout(frame)
@@ -276,11 +279,11 @@ def card(title: str | None = None):
 
 
 def split_tabs(fields: list) -> list:
-    """[(вкладка, [(заголовок карточки, [поля])])] по разметке section/tab."""
+    """[(tab, [(card title, [fields])])] according to the section/tab markup."""
     tabs, cur_tab, cur_sec = [], None, None
     for f in fields:
         if "section" in f:
-            tab = f.get("tab") or (cur_tab[0] if cur_tab else "Основное")
+            tab = f.get("tab") or (cur_tab[0] if cur_tab else tr("General"))
             if cur_tab is None or tab != cur_tab[0]:
                 cur_tab = (tab, [])
                 tabs.append(cur_tab)
@@ -288,12 +291,12 @@ def split_tabs(fields: list) -> list:
             cur_tab[1].append(cur_sec)
             continue
         if cur_sec is None:
-            cur_tab = ("Основное", [])
+            cur_tab = (tr("General"), [])
             tabs.append(cur_tab)
             cur_sec = (None, [])
             cur_tab[1].append(cur_sec)
         cur_sec[1].append(f)
-    # одноимённые вкладки, встреченные не подряд, — склеиваем
+    # merge tabs with the same name that are not adjacent
     merged = {}
     for name, secs in tabs:
         merged.setdefault(name, []).extend(secs)
@@ -301,7 +304,7 @@ def split_tabs(fields: list) -> list:
 
 
 def build_cards(layout, sections: list, cfg: dict, on_set, on_action):
-    """Карточки в вертикальный layout. Возвращает функцию обновления enabled_if."""
+    """Cards in a vertical layout. Returns the function that updates enabled_if."""
     updaters = []
     for title, fields in sections:
         frame, form = card(title)

@@ -1,1 +1,1 @@
-"""LyricsWidget: виджеты рабочего стола Windows (сейчас играет + синхронизированный текст)."""
+"""LyricsWidget: Windows desktop widgets (now playing with synchronized lyrics)."""

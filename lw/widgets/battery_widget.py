@@ -1,9 +1,9 @@
-"""Виджет «Заряд устройств» в духе виджета заряда iOS: кольца с иконками и процентами.
+"""Device battery widget in the style of the iOS one: rings with icons and percentages.
 
-Что показывает: этот ноутбук, беспроводные наушники по отдельности (левый, правый, кейс — из их
-Bluetooth-сообщений, см. lw/buds.py: AirPods/Beats и наушники с Google Fast Pair) и
-подключённые Bluetooth-устройства, заряд которых знает Windows (наушники, мыши, клавиатуры). Два вида: «в ряд» (до 4 колец с процентами,
-492×232) и «квадрат» (2×2 без процентов, 232×232).
+Shows this laptop, wireless headphones by part (left, right, case, taken from their Bluetooth
+messages, see lw/buds.py: AirPods/Beats and headphones with Google Fast Pair) and connected Bluetooth
+devices whose level Windows knows (headphones, mice, keyboards). Two layouts: a row (up to 4 rings with percentages,
+492×232) and a square (2×2 without percentages, 232×232).
 """
 from __future__ import annotations
 
@@ -13,22 +13,24 @@ from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
 
 from .. import system
+from ..buds import GENERIC_NAME
 from ..draw import C_BORDER, DEFAULT_BG, Palette, draw_bolt, draw_device, font
+from ..i18n import tr
 from .base import BaseWidget
 
-GREEN = QColor(48, 209, 88)    # как в iOS
+GREEN = QColor(48, 209, 88)    # as in iOS
 RED = QColor(255, 69, 58)
 TRACK = QColor(255, 255, 255, 38)
 LAYOUTS = {"row": (492.0, 232.0), "grid": (232.0, 232.0)}
 MARGIN = 24
-PARTS = (("left", "левый"), ("right", "правый"), ("case", "кейс"))
+PARTS = ("left", "right", "case")
 
 
 class BatteryWidget(BaseWidget):
     TYPE = "battery"
-    TITLE = "Заряд устройств"
+    TITLE = "Device Battery"
     DEFAULTS = {
-        "layout": "row",            # row — в ряд с процентами; grid — квадрат 2×2
+        "layout": "row",            # row: in a row with percentages; grid: 2×2 square
         "show_laptop": True,
         "show_buds": True,
         "show_bluetooth": True,
@@ -37,22 +39,22 @@ class BatteryWidget(BaseWidget):
         "corner_radius": 22,
     }
     FIELDS = [
-        {"section": "Что показывать", "tab": "Устройства"},
-        {"key": "show_laptop", "label": "", "kind": "bool", "text": "Этот ноутбук"},
+        {"section": "What to show", "tab": "Devices"},
+        {"key": "show_laptop", "label": "", "kind": "bool", "text": "This laptop"},
         {"key": "show_buds", "label": "", "kind": "bool",
-         "text": "Беспроводные наушники: левый, правый и кейс (когда вынуты из кейса или крышка открыта)",
-         "hint": "AirPods и Beats, а также наушники с Google Fast Pair (Sony, JBL, Pixel Buds, Jabra, Bose, "
-                 "Nothing и др.). Подключать их к компьютеру не обязательно, но они должны быть рядом. "
-                 "У AirPods заряд виден шагом 10 %."},
+         "text": "Wireless headphones: left, right and case (when out of the case or with the lid open)",
+         "hint": "AirPods and Beats, plus headphones with Google Fast Pair (Sony, JBL, Pixel Buds, Jabra, Bose, "
+                 "Nothing and others). They do not have to be connected to the computer but must be nearby. "
+                 "AirPods report the battery level in 10% steps."},
         {"key": "show_bluetooth", "label": "", "kind": "bool",
-         "text": "Другие Bluetooth-устройства, заряд которых знает Windows (наушники, мышь, клавиатура)"},
-        {"section": "Вид", "tab": "Вид"},
-        {"key": "layout", "label": "Форма", "kind": "choice",
-         "options": [("row", "в ряд с процентами"), ("grid", "квадрат 2×2")]},
-        {"key": "color_bg", "label": "Фон", "kind": "color", "default": DEFAULT_BG},
-        {"key": "corner_radius", "label": "Скругление углов", "kind": "slider", "min": 0, "max": 40, "step": 1,
+         "text": "Other Bluetooth devices whose battery level Windows knows (headphones, mouse, keyboard)"},
+        {"section": "Appearance", "tab": "Appearance"},
+        {"key": "layout", "label": "Layout", "kind": "choice",
+         "options": [("row", "row with percentages"), ("grid", "2×2 square")]},
+        {"key": "color_bg", "label": "Background", "kind": "color", "default": DEFAULT_BG},
+        {"key": "corner_radius", "label": "Corner radius", "kind": "slider", "min": 0, "max": 40, "step": 1,
          "unit": " px"},
-        {"key": "bg_opacity", "label": "Непрозрачность фона", "kind": "slider", "min": 40, "max": 100, "step": 1,
+        {"key": "bg_opacity", "label": "Background opacity", "kind": "slider", "min": 40, "max": 100, "step": 1,
          "unit": "%", "factor": 0.01},
     ]
     EDIT_KEYS = ["layer", "size", "size_top", "layout", "color_bg", "corner_radius", "bg_opacity"]
@@ -70,11 +72,11 @@ class BatteryWidget(BaseWidget):
         self.f_empty = font("Segoe UI", 15)
         self._rebuild()
         self.apply_geometry()
-        self.timer = QTimer(self, interval=20000)  # заряд ноутбука меняется медленно
+        self.timer = QTimer(self, interval=20000)  # the laptop battery level changes slowly
         self.timer.timeout.connect(self._poll_laptop)
         self.timer.start()
 
-    # ───────────── данные ─────────────
+    # ───────────── data ─────────────
     def _poll_laptop(self):
         cur = system.laptop_power()
         if cur != self.laptop:
@@ -89,7 +91,7 @@ class BatteryWidget(BaseWidget):
         self.buds = devices or []
         self._rebuild()
 
-    # остальным виджетам нужен трек — этому нет
+    # other widgets need the track, this one does not
     def on_state(self, st): pass
     def on_cover(self, payload): pass
     def on_lyrics(self, payload): pass
@@ -98,38 +100,39 @@ class BatteryWidget(BaseWidget):
     def on_idle(self, last_track, cover_bytes): pass
 
     def _rebuild(self):
-        """Список колец: (иконка, %, заряжается, подпись)."""
+        """List of rings: (icon, %, charging, caption)."""
         c, items = self.cfg, []
         if c.get("show_laptop", True) and self.laptop:
-            items.append(("laptop", self.laptop["level"], self.laptop["plugged"], "Этот ноутбук"))
-        bluetooth = [d for d in self.bluetooth if d.get("kind") != "phone"]  # телефон не показываем
+            items.append(("laptop", self.laptop["level"], self.laptop["plugged"], tr("This laptop")))
+        bluetooth = [d for d in self.bluetooth if d.get("kind") != "phone"]  # phones are not shown
         for b in (self.buds if c.get("show_buds", True) else []):
-            name = b.get("name") or "Наушники"
-            # те же наушники, подключённые к компьютеру, — второй раз общим зарядом не показываем
+            name = b.get("name") or GENERIC_NAME
+            # the same headphones connected to the computer: do not show their overall level as well
             same = [d for d in bluetooth if d.get("kind") == "headphones" and (
                 d.get("name", "").casefold() == name.casefold()
                 or (b.get("source") == "apple" and any(w in d.get("name", "").casefold()
                                                        for w in ("airpods", "beats")))
-                or (b.get("source") == "fastpair" and name == "Наушники"))]
+                or (b.get("source") == "fastpair" and name == GENERIC_NAME))]
             if same:
-                if name == "Наушники":  # у Fast Pair имени в сообщении нет — берём у Windows
+                if name == GENERIC_NAME:  # Fast Pair messages carry no name: take it from Windows
                     name = same[0].get("name") or name
                 bluetooth.remove(same[0])
+            name = tr(name)  # only generic names such as "Headphones" have a translation
             if b.get("single"):
                 items.append(("headphones", b["level"], b.get("charging", False), name))
                 continue
             apple = b.get("source") == "apple"
-            for key, word in PARTS:
+            for key in PARTS:
                 if b.get(key) is not None:
                     icon = "case" if key == "case" else ("airpod_" if apple else "bud_") + key[0]
-                    items.append((icon, b[key], b.get(f"{key}_charging", False), f"{name}: {word}"))
+                    items.append((icon, b[key], b.get(f"{key}_charging", False), f"{name}: {tr(key)}"))
         if c.get("show_bluetooth", True):
             for d in bluetooth:
                 items.append((d.get("kind") or "other", d["level"], False, d.get("name", "")))
         self.items = items[:4]
         self.update()
 
-    # ───────────── геометрия ─────────────
+    # ───────────── geometry ─────────────
     def card_size(self) -> QSize:
         return QSize(round(self.BASE_W * self.k), round(self.BASE_H * self.k))
 
@@ -160,7 +163,7 @@ class BatteryWidget(BaseWidget):
         super().apply_config(key)
 
     def _slots(self):
-        """Центры колец, радиус и где писать проценты."""
+        """Ring centers, the radius and where to write the percentages."""
         n = max(1, len(self.items))
         if self.cfg.get("layout") == "grid":
             pos = [(61, 61), (171, 61), (61, 171), (171, 171)]
@@ -175,7 +178,7 @@ class BatteryWidget(BaseWidget):
         x0 = self.BASE_W / 2 - step * (n - 1) / 2
         return [QPointF(x0 + i * step, 94) for i in range(n)], 42.0, 178.0
 
-    # ───────────── рисование ─────────────
+    # ───────────── painting ─────────────
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
@@ -193,7 +196,7 @@ class BatteryWidget(BaseWidget):
             p.setFont(self.f_empty)
             p.setPen(self.pal.time)
             p.drawText(QRectF(16, 0, self.BASE_W - 32, self.BASE_H), Qt.AlignCenter | Qt.TextWordWrap,
-                       "Нет устройств\nс известным зарядом")
+                       tr("No devices with a\nknown battery level"))
         else:
             centers, rad, text_y = self._slots()
             for (kind, level, charging, _name), c in zip(self.items, centers):
@@ -216,12 +219,12 @@ class BatteryWidget(BaseWidget):
         color = RED if (level <= 20 and not charging) else GREEN
         if frac > 0:
             p.setPen(QPen(color, width, Qt.SolidLine, Qt.RoundCap if frac < 1 else Qt.FlatCap))
-            p.drawArc(rect, 90 * 16, -round(360 * 16 * frac))  # от 12 часов по часовой
+            p.drawArc(rect, 90 * 16, -round(360 * 16 * frac))  # clockwise from 12 o'clock
         draw_device(p, c, kind, self.pal.title, self.pal.bg, 1.5)
         if charging:
             draw_bolt(p, QPointF(c.x(), c.y() - rad), color, bg if bg.alpha() > 200 else self.pal.bg, 1.15)
 
-    # ───────────── мышь ─────────────
+    # ───────────── mouse ─────────────
     def on_hover_move(self, e):
         if not self.items:
             return
@@ -233,13 +236,26 @@ class BatteryWidget(BaseWidget):
                 hit = item
         if hit != self.hover_item:
             self.hover_item = hit
-            self.setToolTip(f"{hit[3]}: {hit[1]}%" + (" — заряжается" if hit[2] else "") if hit else "")
+            self.setToolTip(self._tooltip(hit) if hit else "")
+
+    @staticmethod
+    def _tooltip(item) -> str:
+        _icon, level, charging, caption = item
+        if charging:
+            return tr("{device}: {level}% (charging)").format(device=caption, level=level)
+        return f"{caption}: {level}%"
+
+    def apply_language(self):
+        super().apply_language()
+        self.hover_item = None
+        self.setToolTip("")
+        self._rebuild()
 
     def _fill_menu(self):
         m = self.menu
         m.clear()
-        lay = m.addMenu("Форма")
-        for val, text in (("row", "В ряд с процентами"), ("grid", "Квадрат 2×2")):
+        lay = m.addMenu(tr("Layout"))
+        for val, text in (("row", tr("Row with percentages")), ("grid", tr("2×2 Square"))):
             a = lay.addAction(text)
             a.setCheckable(True)
             a.setChecked(self.cfg.get("layout", "row") == val)

@@ -1,4 +1,4 @@
-"""Режим редактирования (уголок, размер по слоям, цвета) и границы экрана (демо)."""
+"""Edit mode (corner, size per layer, colors) and screen bounds (demo)."""
 import ctypes
 
 from _util import check, make_app, run_steps
@@ -41,8 +41,8 @@ def s1():
 
 
 def s2():
-    check("редактирование: панель открыта и виджет поверх всех", m.editor and m.editor.isVisible() and topmost())
-    check("панель не перекрывает виджет", not m.editor.frameGeometry().intersects(win.frameGeometry()))
+    check("editing: panel is open and the widget is on top", m.editor and m.editor.isVisible() and topmost())
+    check("the panel does not cover the widget", not m.editor.frameGeometry().intersects(win.frameGeometry()))
     g = win.geometry()
     local = QPoint(g.width() - 8, g.height() - 8)
     start = g.topLeft() + local
@@ -53,32 +53,32 @@ def s2():
 
 
 def s3():
-    check("уголок увеличил примерно в 1.5 раза", abs(win.cur_size() - S["size0"] * 1.5) < 0.05, str(w["size"]))
+    check("the corner enlarged it about 1.5 times", abs(win.cur_size() - S["size0"] * 1.5) < 0.05, str(w["size"]))
     m.set_value(wid, "layer", "top")
     m.set_value(wid, "size_top", 0.6)
-    check("поверх окон — свой размер", abs(win.cur_size() - 0.6) < 0.01)
+    check("on top of windows: its own size", abs(win.cur_size() - 0.6) < 0.01)
     m.set_value(wid, "layer", "desktop")
-    check("на рабочем столе — прежний", abs(win.cur_size() - w["size"]) < 0.01)
+    check("on the desktop: the previous size", abs(win.cur_size() - w["size"]) < 0.01)
     m.set_value(wid, "color_accent", "#c0623a")
-    check("цвет акцента применился", win.pal.fill.name() == "#c0623a")
+    check("accent color is applied", win.pal.fill.name() == "#c0623a")
     m.run_action(wid, "reset_colors")
-    check("сброс цветов", w["color_accent"] is None)
+    check("colors are reset", w["color_accent"] is None)
     m.stop_editing()
     m.set_value(wid, "size", 1.0)
 
 
 def s4():
-    check("после «Готово» — снова под окнами", not topmost() and not win.editing)
-    for name, dx, dy in (("вправо", 3000, 0), ("вниз", 0, 3000), ("влево-вверх", -5000, -5000)):
+    check("after Done it is below windows again", not topmost() and not win.editing)
+    for name, dx, dy in (("right", 3000, 0), ("down", 0, 3000), ("up and left", -5000, -5000)):
         drag(dx, dy)
-        check(f"перетаскивание {name}: на экране", A.contains(win.geometry()), str(win.geometry().getRect()))
+        check(f"dragging {name}: stays on the screen", A.contains(win.geometry()), str(win.geometry().getRect()))
     m.set_value(wid, "x", None)
     m.set_value(wid, "size", 2.0)
-    check("200 % у края — сдвинулся внутрь", A.contains(win.geometry()))
+    check("200% at the edge: moved inside", A.contains(win.geometry()))
     m.set_value(wid, "size", 1.0)
     w["x"], w["y"] = 5000, 5000
     m._relayout_all()
-    check("позиция за всеми экранами — вернулся в угол", A.contains(win.geometry()))
+    check("position outside all screens: returned to the corner", A.contains(win.geometry()))
 
 
 S = {}

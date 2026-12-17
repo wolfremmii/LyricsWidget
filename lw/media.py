@@ -1,6 +1,6 @@
-"""Источник трека: Windows SMTC (MediaWorker) и демо-плеер для предпросмотра (DemoWorker).
+"""Track source: Windows SMTC (MediaWorker) and a demo player for previews (DemoWorker).
 
-Один воркер на всё приложение; Manager раздаёт его сигналы всем виджетам.
+One worker for the whole application; Manager passes its signals to all widgets.
 """
 from __future__ import annotations
 
@@ -28,10 +28,10 @@ class TrackState:
     position: float = 0.0
     duration: float = 0.0
     playing: bool = False
-    repeat: int | None = None        # 0 — выкл, 1 — трек, 2 — плейлист
+    repeat: int | None = None        # 0: off, 1: track, 2: playlist
     repeat_enabled: bool = False
     seek_enabled: bool = False
-    stamp: float = 0.0               # time.monotonic() момента, когда position верна
+    stamp: float = 0.0               # time.monotonic() of the moment when position was correct
 
 
 def _secs(v) -> float:
@@ -48,22 +48,22 @@ class MediaWorker(QObject):
     state_changed = Signal(object)
     cover_changed = Signal(object)    # (key, bytes | None)
     lyrics_changed = Signal(object)   # (key, Lyrics)
-    battery_changed = Signal(object)  # [{"name", "level", "kind"}] — подключённые устройства с зарядом
-    buds_changed = Signal(object)     # [{"name", "left", "right", "case" | "level", …}] — наушники рядом (buds.py)
+    battery_changed = Signal(object)  # [{"name", "level", "kind"}]: connected devices with a battery level
+    buds_changed = Signal(object)     # [{"name", "left", "right", "case" | "level", …}]: headphones nearby (buds.py)
     failed = Signal(str)
 
     def __init__(self, general: dict):
         super().__init__()
-        self.general = general            # общий раздел конфига (preferred_app меняется на лету)
+        self.general = general            # general section of the config (preferred_app changes on the fly)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.manager = None
         self.session = None
-        self.session_ids: list = []       # найденные сейчас плееры — для окна настроек
+        self.session_ids: list = []       # players found now, for the settings window
         self._session_id = None
         self._track_key = None
         self._last_duration = 0.0
         self._stopping = False
-        self._buds_wanted = False   # слушать наушники (нужно только виджету «Заряд устройств»)
+        self._buds_wanted = False   # listen for headphones (only the battery widget needs it)
         self._buds_task = None
 
     def start(self):
@@ -73,7 +73,7 @@ class MediaWorker(QObject):
         self._stopping = True
 
     def set_buds_watch(self, on: bool):
-        """Включить/выключить прослушивание сообщений наушников (из главного потока)."""
+        """Turn listening for headphone messages on or off (from the main thread)."""
         self._buds_wanted = on
         if on and self.loop is not None:
             self.loop.call_soon_threadsafe(self._ensure_buds)
@@ -87,7 +87,7 @@ class MediaWorker(QObject):
             from .buds import BudsWatcher
             w = BudsWatcher()
             w.start()
-        except Exception as e:  # нет Bluetooth LE / пакета — просто без заряда наушников по отдельности
+        except Exception as e:  # no Bluetooth LE or package: simply no per-part headphone battery
             log("buds disabled:", repr(e))
             return
         last = None
@@ -112,7 +112,7 @@ class MediaWorker(QObject):
             return
         from .lyrics import has_custom, is_pinned
         if not (has_custom(st.artist, st.title) or is_pinned(st.artist, st.title)):
-            drop_cache(st.artist, st.title)  # выбранный вручную текст «перезагрузка» не сбрасывает
+            drop_cache(st.artist, st.title)  # "Reload" does not drop manually chosen lyrics
         self.lyrics_changed.emit((st.key, Lyrics("loading")))
 
         def job():
@@ -122,10 +122,10 @@ class MediaWorker(QObject):
 
         threading.Thread(target=job, daemon=True).start()
 
-    # — поток —
+    # - thread -
     def _run(self):
         try:
-            ctypes.windll.ole32.CoInitializeEx(None, 0)  # MTA для WinRT
+            ctypes.windll.ole32.CoInitializeEx(None, 0)  # MTA for WinRT
         except Exception:
             pass
         self.loop = asyncio.new_event_loop()
@@ -144,7 +144,7 @@ class MediaWorker(QObject):
         self._ensure_buds()
         try:
             await self._poll_loop()
-        finally:  # при выходе аккуратно останавливаем опрос заряда (он спит по 15 с) и наушников
+        finally:  # on exit, stop the battery polling (it sleeps for 15 s) and the headphone watcher cleanly
             for task in (battery_task, self._buds_task):
                 if task is None:
                     continue
@@ -170,10 +170,10 @@ class MediaWorker(QObject):
             await asyncio.sleep(0.25)
 
     async def _battery_loop(self):
-        """Заряд Bluetooth-наушников раз в 15 с (сам опрос ~0.1 с)."""
+        """Battery of Bluetooth headphones every 15 s (the poll itself takes ~0.1 s)."""
         try:
             from .battery import read_connected
-        except Exception as e:  # нет пакетов winrt-Windows.Devices.* — просто без заряда
+        except Exception as e:  # no winrt-Windows.Devices.* packages: simply no battery level
             log("battery disabled:", repr(e))
             return
         last = None
@@ -219,7 +219,7 @@ class MediaWorker(QObject):
             for s in play:
                 if pref and pref in sid(s).lower():
                     return s
-            for s in play:  # если играет предыдущий — не прыгаем
+            for s in play:  # stay with the previous player while it is playing
                 if sid(s) == self._session_id:
                     return s
             if current is not None and playing(current):
@@ -289,8 +289,8 @@ class MediaWorker(QObject):
         key = (self._session_id, title, artist)
         if key != self._track_key:
             self._track_key = key
-            # Spotify сообщает новое название чуть раньше новой длительности: запомним длительность
-            # прошлого трека, чтобы искать текст уже с правильной (см. _lyrics_job)
+            # Spotify reports the new title slightly before the new duration: remember the duration
+            # of the previous track in order to search for lyrics with the correct one (see _lyrics_job)
             self._stale_duration = prev_duration
             self.lyrics_changed.emit((key, Lyrics("loading" if title else "none")))
             asyncio.ensure_future(self._cover_job(key, s))
@@ -328,7 +328,7 @@ class MediaWorker(QObject):
                 pass
 
     async def _cover_job(self, key, s):
-        # обложка у Spotify часто обновляется позже названия — перечитываем пару раз
+        # Spotify often updates the cover after the title: read it again a couple of times
         last = None
         for delay in (0.0, 0.8, 2.0):
             await asyncio.sleep(delay)
@@ -345,7 +345,7 @@ class MediaWorker(QObject):
                 self.cover_changed.emit((key, data))
         if last is None and self._track_key == key:
             self.cover_changed.emit((key, None))
-        # та же обложка в высоком качестве (iTunes / Deezer) — для полного экрана и крупного виджета
+        # the same cover in high quality (iTunes / Deezer) for full screen and a large widget
         if self.general.get("hires_covers", True) and self._track_key == key and key[1]:
             from .covers import find_hires
             try:
@@ -357,8 +357,8 @@ class MediaWorker(QObject):
                 self.cover_changed.emit((key, hi))
 
     async def _lyrics_job(self, key, artist, title, album):
-        await asyncio.sleep(0.7)  # дать длительности трека устояться
-        # ждём (до 3 с), пока длительность сменится с длительности прошлого трека
+        await asyncio.sleep(0.7)  # let the track duration settle
+        # wait (up to 3 s) until the duration changes from that of the previous track
         stale = getattr(self, "_stale_duration", 0.0)
         waited = 0.0
         while stale > 0 and abs(self._last_duration - stale) < 0.5 and waited < 3.0:
@@ -402,7 +402,7 @@ class MediaWorker(QObject):
 
 
 class DemoWorker(QObject):
-    """Фейковый плеер для предпросмотра (--demo), без Windows. Текст выдуманный."""
+    """A fake player for previews (--demo), works without Windows. The lyrics are made up."""
     state_changed = Signal(object)
     cover_changed = Signal(object)
     lyrics_changed = Signal(object)
@@ -419,9 +419,9 @@ class DemoWorker(QObject):
         self.t0 = time.monotonic() - start_pos
         self.playing = True
         self.repeat = 2
-        self.key = ("demo", "Ночной город", "Демо-исполнитель")
+        self.key = ("demo", "City Lights", "Demo Artist")
         self.session_ids = ["Demo.exe"]
-        self.idle = False  # --idle: изображать «ничего не играет»
+        self.idle = False  # --idle: pretend that nothing is playing
 
     def start(self):
         data = None
@@ -429,8 +429,8 @@ class DemoWorker(QObject):
             with open(self.cover_path, "rb") as f:
                 data = f.read()
         self.cover_changed.emit((self.key, data))
-        words = ["Демо-строка текста", "Здесь будет текущая строка", "А это следующая строка песни",
-                 "И ещё одна строка ниже", "Последняя видимая строка", "Продолжение текста"]
+        words = ["A demo line of lyrics", "The current line goes here", "And this is the next line",
+                 "One more line below", "The last visible line", "The lyrics continue"]
         lines = [(i * 4.0, words[i % len(words)]) for i in range(60)]
         lines[3] = (12.0, "")
         self.lyrics_changed.emit((self.key, Lyrics("synced", lines)))
@@ -451,7 +451,7 @@ class DemoWorker(QObject):
             return
         pos = (time.monotonic() - self.t0) % 240
         self.state_changed.emit(TrackState(
-            key=self.key, has_session=True, title="Ночной город", artist="Демо-исполнитель", album="",
+            key=self.key, has_session=True, title="City Lights", artist="Demo Artist", album="",
             position=pos, duration=240.0, playing=self.playing, repeat=self.repeat,
             repeat_enabled=True, seek_enabled=True, stamp=time.monotonic()))
 

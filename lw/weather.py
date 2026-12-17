@@ -1,7 +1,7 @@
-"""Погода с Open-Meteo (open-meteo.com): бесплатно, без ключа и регистрации.
+"""Weather from Open-Meteo (open-meteo.com): free, no key or registration.
 
-Город пользователь задаёт сам в настройках (поиск через геокодер Open-Meteo); местоположение
-автоматически по IP не определяем — это отправка данных третьей стороне без спроса.
+The user chooses the city in the settings (search through the Open-Meteo geocoder). The location is
+never detected from the IP address: that would send data to a third party without asking.
 """
 from __future__ import annotations
 
@@ -14,12 +14,13 @@ import urllib.request
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .common import VERSION, log
+from .i18n import language
 
 GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 USER_AGENT = f"LyricsWidget/{VERSION}"
 REFRESH_MS = 15 * 60 * 1000
-STALE_SEC = 2 * 3600       # старые данные показываем не дольше двух часов
+STALE_SEC = 2 * 3600       # old data is shown for two hours at most
 
 
 def _get(url: str, params: dict):
@@ -29,12 +30,12 @@ def _get(url: str, params: dict):
 
 
 def geocode(name: str) -> list:
-    """[{name, place, lat, lon}] — до 5 вариантов (например, несколько городов с одним названием)."""
-    d = _get(GEO_URL, {"name": name.strip(), "count": 5, "language": "ru", "format": "json"})
+    """[{name, place, lat, lon}]: up to 5 options (for example, several cities with the same name)."""
+    d = _get(GEO_URL, {"name": name.strip(), "count": 5, "language": language(), "format": "json"})
     out = []
     for r in d.get("results") or []:
         parts = [r.get("name"), r.get("admin1"), r.get("country")]
-        place = ", ".join(dict.fromkeys(p for p in parts if p))  # без повторов («Москва, Москва»)
+        place = ", ".join(dict.fromkeys(p for p in parts if p))  # without repeats ("Berlin, Berlin")
         out.append({"name": r.get("name") or name, "place": place,
                     "lat": float(r["latitude"]), "lon": float(r["longitude"])})
     return out
@@ -49,7 +50,7 @@ def fetch(lat: float, lon: float) -> dict:
 
 
 def weather_kind(code: int, is_day: bool) -> str:
-    """WMO-код погоды → какой значок рисовать."""
+    """WMO weather code → which icon to draw."""
     if code == 0:
         return "clear_day" if is_day else "clear_night"
     if code in (1, 2):
@@ -73,7 +74,7 @@ def fmt_temp(t: float) -> str:
 
 
 class WeatherService(QObject):
-    """Раз в 15 минут обновляет погоду для города из general. Сигнал updated(dict | None)."""
+    """Updates the weather for the city from general every 15 minutes. Signal updated(dict | None)."""
     updated = Signal(object)
 
     def __init__(self, general: dict):
@@ -116,4 +117,4 @@ class WeatherService(QObject):
     def set_demo(self, data: dict):
         self.data = dict(data, t=time.time())
         self.general["weather_lat"] = self.general["weather_lon"] = 0.0
-        self.general["weather_place"] = "Демо"
+        self.general["weather_place"] = "Demo"

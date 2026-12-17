@@ -1,4 +1,4 @@
-"""Интеграция с Windows: автозапуск (HKCU Run), ярлыки, тёмный заголовок окна."""
+"""Windows integration: startup (HKCU Run), shortcuts, dark title bar."""
 from __future__ import annotations
 
 import ctypes
@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from .common import APP_NAME, ENTRY, FROZEN, ICON_PATH, ROOT, log
+from .i18n import tr
 
 IS_WIN = sys.platform == "win32"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -21,7 +22,7 @@ def pythonw_path() -> str:
 
 
 def launch_target() -> tuple:
-    """(что запускать, аргументы) — для автозапуска и ярлыков."""
+    """(what to launch, arguments) for startup and shortcuts."""
     if FROZEN:
         return sys.executable, ""
     return pythonw_path(), f'"{ENTRY}"'
@@ -32,7 +33,7 @@ def launch_command() -> str:
     return f'"{exe}" {args}'.strip()
 
 
-# ───────────────────────────── автозапуск ─────────────────────────────
+# ───────────────────────────── startup ─────────────────────────────
 
 def _autostart_value():
     if not IS_WIN:
@@ -64,7 +65,7 @@ def set_autostart(on: bool):
 
 
 def refresh_autostart():
-    """Если папку проекта перенесли, путь в автозапуске устареет — обновляем при каждом старте."""
+    """The startup path becomes outdated if the project folder is moved, so it is updated on every start."""
     v = _autostart_value()
     if v is not None and v != launch_command():
         try:
@@ -74,7 +75,7 @@ def refresh_autostart():
             log("autostart refresh error:", e)
 
 
-# ───────────────────────────── ярлыки ─────────────────────────────
+# ───────────────────────────── shortcuts ─────────────────────────────
 
 def _shell_folder(csidl: int) -> str | None:
     if not IS_WIN:
@@ -87,7 +88,7 @@ def _shell_folder(csidl: int) -> str | None:
 
 def shortcut_paths() -> list:
     out = []
-    for csidl in (0x0002, 0x0010):  # CSIDL_PROGRAMS («Пуск» → Программы), CSIDL_DESKTOPDIRECTORY
+    for csidl in (0x0002, 0x0010):  # CSIDL_PROGRAMS (Start menu → Programs), CSIDL_DESKTOPDIRECTORY
         d = _shell_folder(csidl)
         if d:
             out.append(os.path.join(d, APP_NAME + ".lnk"))
@@ -106,7 +107,7 @@ def ensure_icon() -> str:
 
 
 def _shortcut_targets() -> list:
-    """Куда ведут существующие ярлыки (через WScript.Shell)."""
+    """Where the existing shortcuts point (through WScript.Shell)."""
     paths = [p for p in shortcut_paths() if os.path.exists(p)]
     if not paths:
         return []
@@ -122,8 +123,8 @@ def _shortcut_targets() -> list:
 
 
 def refresh_icon_and_shortcuts():
-    """Ярлыки должны вести на то, что сейчас запущено (например, после перехода с Python-версии
-    на LyricsWidget.exe), и с актуальной иконкой. Вызывается в фоне при старте."""
+    """Shortcuts must point to what is running now (for example, after moving from the Python version
+    to LyricsWidget.exe) and have the current icon. Called in the background at startup."""
     new_icon = not os.path.exists(ICON_PATH)
     if new_icon:
         ensure_icon()
@@ -150,7 +151,7 @@ _PS_SHORTCUT = (
 
 
 def create_shortcuts() -> bool:
-    """Ярлыки в «Пуске» и на рабочем столе. Через WScript.Shell — без pywin32."""
+    """Shortcuts in the Start menu and on the desktop. Uses WScript.Shell, no pywin32 needed."""
     if not IS_WIN:
         return False
     paths = shortcut_paths()
@@ -159,7 +160,7 @@ def create_shortcuts() -> bool:
     exe, args = launch_target()
     env = dict(os.environ)
     env.update(LW_LNKS="|".join(paths), LW_TARGET=exe, LW_ARGS=args,
-               LW_DIR=ROOT, LW_ICON=ensure_icon(), LW_DESC="Виджет «сейчас играет» с текстом песен")
+               LW_DIR=ROOT, LW_ICON=ensure_icon(), LW_DESC=tr("“Now playing” widget with song lyrics"))
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_SHORTCUT],
                            env=env, capture_output=True, timeout=30,
@@ -181,7 +182,7 @@ def remove_shortcuts():
             pass
 
 
-# ───────────────────────────── окна ─────────────────────────────
+# ───────────────────────────── windows ─────────────────────────────
 
 class _SYSTEM_POWER_STATUS(ctypes.Structure):
     _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
@@ -190,13 +191,13 @@ class _SYSTEM_POWER_STATUS(ctypes.Structure):
 
 
 def laptop_power():
-    """Заряд этого компьютера: {"level", "plugged", "charging"} или None, если батареи нет."""
+    """Battery of this computer: {"level", "plugged", "charging"} or None if there is no battery."""
     if not IS_WIN:
         return None
     s = _SYSTEM_POWER_STATUS()
     if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s)):
         return None
-    if s.BatteryFlag & 128 or s.BatteryFlag == 255 or s.BatteryLifePercent > 100:  # нет батареи / неизвестно
+    if s.BatteryFlag & 128 or s.BatteryFlag == 255 or s.BatteryLifePercent > 100:  # no battery / unknown
         return None
     return {"level": int(s.BatteryLifePercent), "plugged": s.ACLineStatus == 1,
             "charging": bool(s.BatteryFlag & 8)}
@@ -206,8 +207,8 @@ DESKTOP_CLASSES = ("WorkerW", "Progman")
 
 
 def foreground_desktop():
-    """hwnd рабочего стола, если сейчас на переднем плане он (после Win+D или клика по пустому
-    месту рабочего стола), иначе None."""
+    """hwnd of the desktop if it is in the foreground now (after Win+D or a click on an empty
+    area of the desktop), otherwise None."""
     if not IS_WIN:
         return None
     u32 = ctypes.windll.user32
@@ -225,7 +226,7 @@ def dark_title_bar(widget):
     try:
         hwnd = int(widget.winId())
         on = ctypes.c_int(1)
-        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (19 — старые сборки Win10)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (19: older Windows 10 builds)
             if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(on), 4) == 0:
                 break
     except Exception:

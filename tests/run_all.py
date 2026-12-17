@@ -1,8 +1,8 @@
-"""Все проверки разом: .venv\\Scripts\\python.exe tests\\run_all.py  [--no-net]
+"""All checks at once: .venv\\Scripts\\python.exe tests\\run_all.py  [--no-net]
 
-Каждый сценарий — отдельный процесс (свой QApplication). Ничего не сохраняет в настройки
-пользователя (демо/readonly). Окна виджетов на пару секунд появляются на экране, курсор
-двигается — это нормально. В конце — сверка стандартного вида с эталоном.
+Each scenario is a separate process (with its own QApplication). Nothing is saved to the user's
+settings (demo/readonly). Widget windows appear on the screen for a few seconds and the cursor
+moves, which is expected. At the end the default look is compared with the reference image.
 """
 import os
 import subprocess
@@ -12,7 +12,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable
-SCENARIOS = ["test_layers.py", "test_edit_bounds.py", "test_screens.py", "test_battery.py"]
+SCENARIOS = ["test_layers.py", "test_edit_bounds.py", "test_screens.py", "test_battery.py", "test_i18n.py"]
 if "--no-net" not in sys.argv:
     SCENARIOS.append("test_lyrics_net.py")
 
@@ -21,9 +21,9 @@ failed = []
 for name in SCENARIOS:
     r = subprocess.run([PY, os.path.join(HERE, name)], cwd=HERE, env=env, capture_output=True, timeout=300)
     out = r.stdout.decode("utf-8", "replace")
-    total = [ln for ln in out.splitlines() if ln.startswith("ИТОГО")]
+    total = [ln for ln in out.splitlines() if ln.startswith("TOTAL")]
     bad = [ln for ln in out.splitlines() if ln.startswith("FAIL")]
-    print(f"{name:24} {total[-1] if total else 'не дошёл до конца'}")
+    print(f"{name:24} {total[-1] if total else 'did not finish'}")
     for ln in bad:
         print("    " + ln)
     if r.returncode != 0:
@@ -35,8 +35,8 @@ shot = os.path.join(tempfile.mkdtemp(), "player.png")
 subprocess.run([PY, os.path.join(ROOT, "widget.py"), "--demo", "--size", "1.25", "--screenshot", shot], env=env)
 r = subprocess.run([PY, os.path.join(ROOT, "tools", "pixel_compare.py"),
                     os.path.join(HERE, "reference", "player_demo.png"), shot], env=env, capture_output=True)
-print(f"{'стандартный вид':24} {r.stdout.decode('utf-8', 'replace').strip()}")
+print(f"{'default look':24} {r.stdout.decode('utf-8', 'replace').strip()}")
 if r.returncode != 0:
-    failed.append("стандартный вид")
-print("\nВСЁ ХОРОШО" if not failed else f"\nЕСТЬ ОШИБКИ: {', '.join(failed)}")
+    failed.append("default look")
+print("\nALL PASSED" if not failed else f"\nFAILED: {', '.join(failed)}")
 sys.exit(1 if failed else 0)

@@ -1,4 +1,4 @@
-"""Manager: один источник трека на все виджеты, окна по конфигу, трей, настройки, первый запуск."""
+"""Manager: one track source for all widgets, windows by config, tray, settings, first run."""
 from __future__ import annotations
 
 import getpass
@@ -11,10 +11,11 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from . import lyrics, system
+from . import i18n, lyrics, system
 from .common import (APP_NAME, GENERAL_DEFAULTS, LAST_COVER_PATH, LAST_TRACK_PATH, load_config, log,
                      save_config)
 from .draw import app_icon
+from .i18n import tr
 from .lyrics import Lyrics
 from .media import TrackState
 from .weather import WeatherService
@@ -24,7 +25,7 @@ SERVER_NAME = f"{APP_NAME}-{getpass.getuser()}"
 
 
 def notify_running_instance(message: bytes = b"settings") -> bool:
-    """Если приложение уже запущено — попросить его открыть настройки и вернуть True."""
+    """If the application is already running, ask it to open the settings and return True."""
     sock = QLocalSocket()
     sock.connectToServer(SERVER_NAME)
     if not sock.waitForConnected(400):
@@ -42,17 +43,18 @@ class Manager(QObject):
         super().__init__()
         self.app = app
         self.demo = demo
-        self.readonly = demo or readonly   # проверочный запуск: ничего не сохраняем и не настраиваем
+        self.readonly = demo or readonly   # test run: nothing is saved or configured
         self.cfg = {"version": 2, "general": dict(GENERAL_DEFAULTS, first_run_done=True),
                     "widgets": []} if demo else load_config()
         self.general = self.cfg["general"]
+        i18n.set_language(self.general.get("language"))
         self.windows: dict = {}
         self.settings = None
         self.editor = None
         self.editing_wid = None
-        self.desktop_shown = False     # на переднем плане рабочий стол (Win+D) — см. _watch_desktop
+        self.desktop_shown = False     # the desktop is in the foreground (Win+D), see _watch_desktop
         self.desktop_hwnd = None
-        # последний игравший трек и погода — для экрана «ничего не играет»
+        # last played track and weather, for the idle screen
         self.last_track, self.last_track_cover = (None, None) if demo else self._load_last_track()
         self._pending_play_until = 0.0
         self.fullscreen = None
@@ -84,8 +86,8 @@ class Manager(QObject):
         self._save_timer = QTimer(self, singleShot=True, interval=400)
         self._save_timer.timeout.connect(self.save_now)
 
-        # экраны поменялись (монитор отключили, сменили разрешение, передвинули панель задач) —
-        # вернуть виджеты в пределы экрана
+        # screens changed (a monitor was unplugged, the resolution changed, the taskbar moved):
+        # bring the widgets back inside the screen
         self._relayout_timer = QTimer(self, singleShot=True, interval=300)
         self._relayout_timer.timeout.connect(self._relayout_all)
         app.screenAdded.connect(self._watch_screen)
@@ -93,7 +95,7 @@ class Manager(QObject):
         for scr in app.screens():
             self._watch_screen(scr)
 
-        # Win+D: следим, не стал ли рабочий стол активным окном (дёшево: одно WinAPI раз в 150 мс)
+        # Win+D: watch whether the desktop became the active window (cheap: one WinAPI call per 150 ms)
         self._desk_timer = QTimer(self, interval=150)
         self._desk_timer.timeout.connect(self._watch_desktop)
 
@@ -115,15 +117,17 @@ class Manager(QObject):
             else:
                 log("local server error:", self.server.errorString())
 
-    # ───────────── конфиг ─────────────
+    # ───────────── config ─────────────
     def _normalize(self):
         used = set()
         for w in self.cfg["widgets"]:
             cls = WIDGET_TYPES.get(w.get("type"))
             if cls is None:
-                continue  # неизвестный тип (из будущей версии) — не трогаем
-            if "show_airpods" in w:  # 2.3: «AirPods» → «беспроводные наушники» (любые)
+                continue  # unknown type (from a future version): leave it alone
+            if "show_airpods" in w:  # 2.3: "AirPods" → any wireless headphones
                 w.setdefault("show_buds", w.pop("show_airpods"))
+            if w.get("name") in i18n.all_translations(cls.TITLE):  # up to 2.4 the default title was saved
+                w["name"] = ""
             for k, v in cls.defaults().items():
                 w.setdefault(k, v)
             if not w.get("id") or w["id"] in used:
@@ -146,7 +150,7 @@ class Manager(QObject):
         w["type"] = type_name
         same = [x for x in self.cfg["widgets"] if x.get("type") == type_name]
         if same:
-            w["name"] = f"{cls.TITLE} {len(same) + 1}"
+            w["name"] = f"{cls.title()} {len(same) + 1}"
         return w
 
     def widget_cfg(self, wid: str) -> dict | None:
@@ -161,8 +165,8 @@ class Manager(QObject):
             save_config(self.cfg)
 
     def set_value(self, wid: str, key: str, value, source=None):
-        """Изменить настройку виджета и применить сразу. source — окно, откуда пришло изменение
-        (его не пересобираем, чтобы не сбить ползунок под мышкой)."""
+        """Change a widget setting and apply it at once. source is the window the change came from
+        (it is not rebuilt, so that the slider under the mouse is not disturbed)."""
         w = self.widget_cfg(wid)
         if w is None or w.get(key) == value:
             return
@@ -178,14 +182,14 @@ class Manager(QObject):
         self.notify(wid, source)
 
     def notify(self, wid: str, source=None):
-        """Настройки виджета поменялись — сохранить и обновить открытые окна настроек/редактора."""
+        """Widget settings changed: save and refresh the open settings and editor windows."""
         self.save_later()
         for view in (self.settings, self.editor):
             if view is not None and view is not source:
                 view.refresh(wid)
         self.editor_follow()
 
-    # ───────────── режим редактирования ─────────────
+    # ───────────── edit mode ─────────────
     def edit_widget(self, wid: str):
         w = self.widget_cfg(wid)
         if w is None:
@@ -226,9 +230,27 @@ class Manager(QObject):
             lyrics.enforce_cache_limit()
         elif key.startswith("weather_"):
             self.weather.refresh()
+        elif key == "language":
+            i18n.set_language(value)
+            QTimer.singleShot(0, self._apply_language)  # later: the signal comes from the window being rebuilt
         self.save_later()
 
-    # ───────────── окна ─────────────
+    def _apply_language(self):
+        """Show everything in the new language. Menus are filled on every opening, so they need nothing."""
+        for w in self.windows.values():
+            w.apply_language()
+        if self.editor is not None and self.editing_wid:
+            self.editor.refresh(self.editing_wid)
+        if self.settings is not None:
+            old, self.settings = self.settings, None
+            visible, geometry, current = old.isVisible(), old.geometry(), old._current
+            old.close()
+            old.deleteLater()
+            if visible:
+                self.open_settings(current)
+                self.settings.setGeometry(geometry)
+
+    # ───────────── windows ─────────────
     def start(self):
         for w in self.cfg["widgets"]:
             self._sync_window(w)
@@ -270,7 +292,7 @@ class Manager(QObject):
     def add_widget(self, type_name: str = "now_playing") -> str:
         w = self._new_widget_cfg(type_name)
         first = next(iter(self.windows.values()), None)
-        if first is not None:  # чуть сдвинуть, чтобы не лёг ровно поверх первого
+        if first is not None:  # shift it a little so that it does not cover the first one exactly
             r = first.card_rect()
             w["x"], w["y"] = r.x() - 40, r.y() + 40
         self.cfg["widgets"].append(w)
@@ -318,11 +340,11 @@ class Manager(QObject):
             if shown:
                 w.raise_above_desktop(desk)
             else:
-                w._sync_z_order()  # обратно вниз, под окна
+                w._sync_z_order()  # back down, below other windows
 
-    # ───────────── трек ─────────────
+    # ───────────── track ─────────────
     def _views(self):
-        """Все, кто показывает трек: окна виджетов и полноэкранный режим."""
+        """Everything that shows the track: widget windows and full-screen mode."""
         views = list(self.windows.values())
         if self.fullscreen is not None:
             views.append(self.fullscreen)
@@ -335,7 +357,7 @@ class Manager(QObject):
             self.fullscreen.activateWindow()
             return
         w = self.widget_cfg(wid) if wid else None
-        if w is None or w.get("type") != "now_playing":  # шрифт и сдвиг текста — от виджета плеера
+        if w is None or w.get("type") != "now_playing":  # the font and lyrics offset come from the player widget
             w = next((x for x in self.cfg["widgets"] if x.get("type") == "now_playing"), w)
         src = self.windows.get(w["id"]) if w else None
         fs = FullscreenView(self, w or {})
@@ -349,7 +371,7 @@ class Manager(QObject):
         fs.windowHandle().setScreen(scr)
         fs.setGeometry(scr.geometry())
         self.fullscreen = fs
-        # виджеты в углу на время полного экрана прячем (потом вернём те, что были видны)
+        # corner widgets are hidden during full screen (those that were visible are restored afterwards)
         self.stop_editing()
         self._hidden_for_fullscreen = [w for w in self.windows.values() if w.isVisible()]
         for w in self._hidden_for_fullscreen:
@@ -376,7 +398,7 @@ class Manager(QObject):
                 self.last_track, self.last_track_cover = lt, None
                 self._save_last_track()
                 self._emit_idle()
-            # «играть последний»: Spotify запустили — как только появился, включаем воспроизведение
+            # "play last track": Spotify was launched, so start playback as soon as it appears
             if self._pending_play_until and time.monotonic() < self._pending_play_until \
                     and "spotify" in app.lower():
                 self._pending_play_until = 0.0
@@ -395,7 +417,7 @@ class Manager(QObject):
             self._save_last_track(cover=True)
             self._emit_idle()
 
-    # ───────────── экран «ничего не играет» ─────────────
+    # ───────────── idle screen ─────────────
     def _load_last_track(self):
         try:
             with open(LAST_TRACK_PATH, encoding="utf-8") as f:
@@ -422,7 +444,7 @@ class Manager(QObject):
             else:
                 with open(LAST_TRACK_PATH, "w", encoding="utf-8") as f:
                     json.dump(self.last_track, f, ensure_ascii=False)
-                if os.path.exists(LAST_COVER_PATH):  # обложка была от прошлого трека
+                if os.path.exists(LAST_COVER_PATH):  # the cover belonged to the previous track
                     os.remove(LAST_COVER_PATH)
         except Exception as e:
             log("last track save error:", e)
@@ -446,7 +468,7 @@ class Manager(QObject):
             w.on_buds(self.last_buds)
 
     def _update_buds_watch(self):
-        """Слушать наушники только когда есть видимый виджет «Заряд» с включёнными наушниками."""
+        """Listen for headphones only while a battery widget with headphones enabled is visible."""
         want = any(w.get("type") == "battery" and w.get("enabled", True) and w.get("show_buds", True)
                    for w in self.cfg["widgets"])
         self.worker.set_buds_watch(want)
@@ -455,7 +477,7 @@ class Manager(QObject):
         return bool(self.last_track) and "spotify" in self.last_track.get("app", "").lower()
 
     def play_last(self):
-        """Кнопка «играть» на экране «ничего не играет»: запустить Spotify и включить музыку."""
+        """The Play button on the idle screen: launch Spotify and start the music."""
         if not self.can_play_last():
             return
         try:
@@ -476,7 +498,7 @@ class Manager(QObject):
     def command(self, name, *args):
         self.worker.command(name, *args)
 
-    # ───────────── выбор и правка текста песни ─────────────
+    # ───────────── choosing and editing lyrics ─────────────
     def open_lyrics_dialog(self):
         st = self.last_state
         if not st.has_session or not st.title:
@@ -490,7 +512,7 @@ class Manager(QObject):
         self._lyrics_dialog.activateWindow()
 
     def _show_lyrics_for(self, st):
-        """Перечитать текст текущего трека (свой .lrc / выбранный вариант) и показать."""
+        """Reload the lyrics of the current track (custom .lrc or chosen version) and show them."""
         if st.key != self.last_state.key:
             return
         lyr = lyrics.load_lyrics(st.artist, st.title, st.album, st.duration)
@@ -498,18 +520,18 @@ class Manager(QObject):
 
     def choose_lyrics_variant(self, st, variant: dict):
         try:
-            os.remove(lyrics.custom_path(st.artist, st.title))  # выбор варианта заменяет свой текст
+            os.remove(lyrics.custom_path(st.artist, st.title))  # choosing a version replaces custom lyrics
         except OSError:
             pass
         lyrics.pin_variant(st.artist, st.title, variant)
         self._show_lyrics_for(st)
 
     def edit_lyrics(self, st, current):
-        """Свой текст в Блокноте: создаём .lrc из того, что показано сейчас, и следим за сохранением."""
+        """Custom lyrics in Notepad: create an .lrc from what is shown now and watch for saving."""
         path = lyrics.custom_path(st.artist, st.title)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         if not os.path.exists(path):
-            with open(path, "w", encoding="utf-8-sig") as f:  # BOM — чтобы Блокнот точно понял UTF-8
+            with open(path, "w", encoding="utf-8-sig") as f:  # BOM, so that Notepad detects UTF-8 reliably
                 f.write(lyrics.to_lrc(current, st.artist, st.title))
         self._watch_lrc(path, st)
         try:
@@ -524,7 +546,7 @@ class Manager(QObject):
         if getattr(self, "_lrc_watcher", None) is None:
             self._lrc_watcher = QFileSystemWatcher(self)
             self._lrc_watcher.fileChanged.connect(self._on_lrc_changed)
-            self._lrc_reload = QTimer(self, singleShot=True, interval=300)  # Блокнот пишет файл в несколько шагов
+            self._lrc_reload = QTimer(self, singleShot=True, interval=300)  # Notepad writes the file in several steps
             self._lrc_reload.timeout.connect(lambda: self._show_lyrics_for(self._lrc_state))
         self._lrc_state = st
         for old in self._lrc_watcher.files():
@@ -533,7 +555,7 @@ class Manager(QObject):
 
     def _on_lrc_changed(self, path):
         if os.path.exists(path) and path not in self._lrc_watcher.files():
-            self._lrc_watcher.addPath(path)  # некоторые редакторы сохраняют через замену файла
+            self._lrc_watcher.addPath(path)  # some editors save by replacing the file
         self._lrc_reload.start()
 
     def reset_lyrics(self, st):
@@ -547,7 +569,7 @@ class Manager(QObject):
     def session_ids(self) -> list:
         return list(getattr(self.worker, "session_ids", []) or [])
 
-    # ───────────── трей, настройки, выход ─────────────
+    # ───────────── tray, settings, exit ─────────────
     def _tray_click(self, reason):
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             self.open_settings()
@@ -555,21 +577,21 @@ class Manager(QObject):
     def _fill_tray_menu(self):
         m = self.tray_menu
         m.clear()
-        m.addAction("Настройки…", self.open_settings)
+        m.addAction(tr("Settings…"), self.open_settings)
         widgets = [w for w in self.cfg["widgets"] if w.get("type") in WIDGET_TYPES]
         if self.editing_wid:
-            m.addAction("✓  Готово — выйти из редактирования", self.stop_editing)
+            m.addAction(tr("✓  Done: leave edit mode"), self.stop_editing)
         elif len(widgets) == 1:
-            m.addAction("✎  Редактировать виджет", lambda: self.edit_widget(widgets[0]["id"]))
+            m.addAction(tr("✎  Edit widget"), lambda: self.edit_widget(widgets[0]["id"]))
         elif widgets:
-            sub = m.addMenu("✎  Редактировать")
+            sub = m.addMenu(tr("✎  Edit"))
             for w in widgets:
-                sub.addAction(w.get("name") or w["id"], lambda _=False, i=w["id"]: self.edit_widget(i))
-        m.addAction("⛶  Во весь экран", self.open_fullscreen)
+                sub.addAction(w.get("name") or WIDGET_TYPES[w["type"]].title(), lambda _=False, i=w["id"]: self.edit_widget(i))
+        m.addAction(tr("⛶  Full screen"), self.open_fullscreen)
         hidden = not any(w.isVisible() for w in self.windows.values())
-        m.addAction("Показать виджеты" if hidden else "Спрятать виджеты", self.toggle_all)
+        m.addAction(tr("Show widgets") if hidden else tr("Hide widgets"), self.toggle_all)
         m.addSeparator()
-        m.addAction("Выход", self.quit)
+        m.addAction(tr("Exit"), self.quit)
 
     def toggle_all(self):
         wins = list(self.windows.values())
@@ -604,7 +626,7 @@ class Manager(QObject):
             self.tray.hide()
         self.app.quit()
 
-    # ───────────── первый запуск ─────────────
+    # ───────────── first run ─────────────
     def _first_run(self):
         if self.general.get("first_run_done"):
             return
@@ -619,6 +641,7 @@ class Manager(QObject):
         if self.tray:
             QTimer.singleShot(1200, lambda: self.tray.showMessage(
                 APP_NAME,
-                "Виджет запущен и будет стартовать вместе с Windows.\n"
-                "Ярлыки — в «Пуске» и на рабочем столе. Настройки — клик по ноте в трее.",
+                tr("The widget is running and will start with Windows.\n"
+                   "Shortcuts are in the Start menu and on the desktop. To open settings, click the note "
+                   "in the tray."),
                 app_icon(), 8000))

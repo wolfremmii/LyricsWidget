@@ -1,18 +1,22 @@
-"""Запуск. Флаги для проверки отрисовки без Windows-медиа:
+"""Startup. Flags for checking the rendering without Windows media:
   --demo [--cover img] [--lyrics] [--compact] [--size 1.0] [--layer top]
-  --screenshot out.png        снимок первого виджета через 1.5 с и выход
-  --settings-shot out.png     снимок окна настроек (с --page N — пункт списка)
+  --screenshot out.png        a picture of the first widget after 1.5 s, then exit
+  --lang en|ru                interface language for this run
+  --settings-shot out.png     a picture of the settings window (with --page N: menu item)
 """
 from __future__ import annotations
 
+import os
 import sys
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from .common import APP_NAME, log
+from . import i18n
+from .common import APP_NAME, load_config, log
 from .draw import app_icon
+from .i18n import ENV_VAR, tr
 
 MENU_QSS = """
 QMenu { background: #262626; color: #e8e8e8; border: 1px solid #3a3a3a; padding: 5px; }
@@ -38,37 +42,41 @@ def main():
     app.setWindowIcon(app_icon())
     app.setStyleSheet(MENU_QSS)
 
+    if _arg(args, "--lang"):
+        os.environ[ENV_VAR] = _arg(args, "--lang")
+    i18n.set_language(load_config()["general"].get("language"))  # for messages shown before Manager starts
+
     demo = "--demo" in args
     shot = _arg(args, "--screenshot")
     settings_shot = _arg(args, "--settings-shot")
-    # проверочный запуск со снимком: ничего не сохраняет и не уступает уже запущенному виджету
+    # a test run with a screenshot: saves nothing and does not yield to a widget that is already running
     test_run = any(_arg(args, f) for f in ("--screenshot", "--settings-shot", "--fullscreen-shot", "--panel-shot"))
 
     from .manager import Manager, notify_running_instance
     if not demo:
         if sys.platform != "win32":
-            QMessageBox.warning(None, APP_NAME, "Этот виджет работает только в Windows.\n"
-                                                "Для предпросмотра запусти с флагом --demo.")
+            QMessageBox.warning(None, APP_NAME, tr("This widget only works on Windows.\n"
+                                                   "Use the --demo flag for a preview."))
             return
         if not test_run and notify_running_instance():
-            return  # уже запущен — он сам откроет настройки
+            return  # already running: that instance opens the settings
         try:
             import winrt.windows.media.control  # noqa: F401
         except Exception as e:
             from .common import FROZEN
-            hint = "Скачай программу заново." if FROZEN else "Запусти Start.bat."
-            QMessageBox.critical(None, APP_NAME, f"Не найдены компоненты Windows Media (winrt).\n{hint}\n\n"
-                                                 + repr(e))
+            hint = tr("Download the application again.") if FROZEN else tr("Run Start.bat.")
+            text = tr("Windows Media components (winrt) were not found.")
+            QMessageBox.critical(None, APP_NAME, f"{text}\n{hint}\n\n{e!r}")
             return
 
-    # проверочный запуск со снимком ничего не сохраняет и не трогает автозапуск
+    # a test run with a screenshot saves nothing and does not touch the startup setting
     mgr = Manager(app, demo=demo, demo_cover=_arg(args, "--cover"), readonly=test_run)
-    if demo and ("--idle" in args or "--weather" in args):  # выдуманная погода
+    if demo and ("--idle" in args or "--weather" in args):  # made-up weather
         mgr.weather.set_demo({"temp": float(_arg(args, "--temp", "-4")), "code": int(_arg(args, "--wcode", "61")),
                               "is_day": True})
-    if demo and "--idle" in args:  # экран «ничего не играет» с выдуманным треком
+    if demo and "--idle" in args:  # idle screen with a made-up track
         mgr.worker.idle = True
-        mgr.last_track = {"title": "Ночной город", "artist": "Демо-исполнитель", "album": "", "app": "Spotify.exe"}
+        mgr.last_track = {"title": "City Lights", "artist": "Demo Artist", "album": "", "app": "Spotify.exe"}
         if _arg(args, "--cover"):
             with open(_arg(args, "--cover"), "rb") as f:
                 mgr.last_track_cover = f.read()
@@ -80,13 +88,13 @@ def main():
         if _arg(args, "--layer"):
             w["layer"] = _arg(args, "--layer")
     mgr.start()
-    if demo and _arg(args, "--battery"):  # выдуманные подключённые наушники
-        mgr._on_battery([{"name": "Демо-наушники", "level": int(_arg(args, "--battery"))}])
+    if demo and _arg(args, "--battery"):  # made-up connected headphones
+        mgr._on_battery([{"name": "Demo Headphones", "level": int(_arg(args, "--battery"))}])
     first = next(iter(mgr.windows.values()), None)
     if "--lyrics" in args and first is not None:
         first.mode = "lyrics"
 
-    for kv in [a for a in args if a.startswith("--set=")]:  # --set=color_bg=#203040 и т. п.
+    for kv in [a for a in args if a.startswith("--set=")]:  # --set=color_bg=#203040 and so on
         k, _, v = kv[6:].partition("=")
         for w in mgr.cfg["widgets"]:
             mgr.set_value(w["id"], k, None if v == "None" else (float(v) if v.replace(".", "").isdigit() else v))
@@ -106,7 +114,7 @@ def main():
         def grab_settings():
             mgr.open_settings()
             mgr.settings.select_index(int(_arg(args, "--page", "0")))
-            if _arg(args, "--tab"):  # вкладка на странице виджета
+            if _arg(args, "--tab"):  # tab on the widget page
                 from PySide6.QtWidgets import QButtonGroup
                 for g in mgr.settings.scroll.widget().findChildren(QButtonGroup):
                     g.button(int(_arg(args, "--tab"))).click()
