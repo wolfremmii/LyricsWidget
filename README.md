@@ -68,10 +68,6 @@ The executable is not code-signed, so Windows SmartScreen may show a warning. To
 To update, exit the widget (right-click → **Exit**) and replace the folder with the new version.
 Settings are stored separately and are preserved.
 
-> [!NOTE]
-> Version 2.4 and earlier releases have a Russian interface only. Until the next release, run the
-> widget from source to use it in English.
-
 ### From source
 
 1. Clone the repository or download it with **Code** → **Download ZIP**.
