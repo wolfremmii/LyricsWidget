@@ -89,8 +89,27 @@ STRINGS = {
     "standard": "стандартный",
     "cover color": "цвет обложки",
     "dark and green": "тёмный с зелёным",
-    "“Cover color” changes the background with every song":
-        "«Цвет обложки» меняет фон с каждой песней",
+    "Dark gray card with a blue-gray progress bar. You can change the colors below.":
+        "Тёмно-серая карточка с серо-голубой полосой прогресса. Цвета можно изменить ниже.",
+    "The card takes the main color of the cover, so it changes with every song. In the lyrics the current "
+    "line is white and the next ones are dark.":
+        "Карточка окрашивается в главный цвет обложки и меняется с каждой песней. В тексте песни "
+        "текущая строка белая, следующие — тёмные.",
+    "Almost black card with a green progress bar, the same for every song. In the lyrics the current line "
+    "is green and the others are gray.":
+        "Почти чёрная карточка с зелёной полосой прогресса, одинаковая для всех песен. В тексте песни "
+        "текущая строка зелёная, остальные серые.",
+    "The background is a blurred cover. The cover and the buttons are on the left, the lyrics are on the "
+    "right.":
+        "Фон — размытая обложка. Слева обложка и кнопки, справа текст песни.",
+    "The whole screen takes the color of the cover, and large lyrics fill almost all of it. A small cover, "
+    "the title and the buttons are at the bottom.":
+        "Весь экран в цвет обложки, почти всё место занимает крупный текст песни. Внизу маленькая "
+        "обложка, название и кнопки.",
+    "Black background with a large cover on the left and the lyrics on the right. The title, the buttons and "
+    "a green progress bar are at the bottom.":
+        "Чёрный фон, слева большая обложка, справа текст песни. Внизу название, кнопки и зелёная "
+        "полоса прогресса.",
     "Colors of the standard style": "Цвета стандартного стиля",
     "Background": "Фон",
     "Accent": "Акцент",

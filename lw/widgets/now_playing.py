@@ -163,9 +163,9 @@ class NowPlayingWidget(BaseWidget):
     FIELDS = [
         {"section": "Style", "tab": "Appearance"},
         {"key": "style", "label": "Player and lyrics", "panel_label": "Style", "kind": "choice",
-         "options": styles.STYLE_OPTIONS},
+         "options": styles.STYLE_OPTIONS, "hint": styles.WIDGET_HINTS},
         {"key": "fullscreen_style", "label": "Full screen", "kind": "choice", "options": styles.STYLE_OPTIONS,
-         "hint": "“Cover color” changes the background with every song"},
+         "hint": styles.FULLSCREEN_HINTS},
         {"section": "Colors of the standard style"},
         {"key": "color_bg", "label": "Background", "kind": "color", "default": DEFAULT_BG,
          "enabled_if": ("style", styles.STANDARD)},

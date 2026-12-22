@@ -5,7 +5,7 @@ import time
 from _util import ROOT, check, make_app, run_steps
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QKeyEvent, QMouseEvent
-from PySide6.QtWidgets import QComboBox, QPushButton
+from PySide6.QtWidgets import QComboBox, QLabel, QPushButton
 
 from lw import styles
 from lw.fields import build_form, card
@@ -100,14 +100,17 @@ def s_widget4():
 def s_fields():
     cfg = dict(win.cfg)
     frame, form = card("x")
-    fields = type(win).edit_fields() if hasattr(type(win), "edit_fields") else type(win).FIELDS
+    fields = type(win).fields()
     update = build_form(form, fields, cfg, lambda *a: None, lambda *a: None)
     combos = [c for c in frame.findChildren(QComboBox) if c.itemText(0) == "standard"]
-    check("the edit panel has a list of styles", combos and combos[0].count() == len(styles.STYLE_OPTIONS))
+    check("the settings have a list of styles", len(combos) == 2 and combos[0].count() == len(styles.STYLE_OPTIONS))
     colors = [b for b in frame.findChildren(QPushButton) if b.text().strip().startswith("#")]
     off = [b.isEnabled() for b in colors]
+    hints = [lb for lb in frame.findChildren(QLabel) if lb.text() == styles.WIDGET_HINTS[styles.COVER]]
     cfg["style"] = styles.STANDARD
     update()
+    check("the description follows the chosen style",
+          len(hints) == 1 and hints[0].text() == styles.WIDGET_HINTS[styles.STANDARD])
     check("colors can be edited in the standard style only",
           colors and not any(off) and all(b.isEnabled() for b in colors), f"{len(colors)} fields")
     m.set_value(wid, "fullscreen_style", styles.GREEN)

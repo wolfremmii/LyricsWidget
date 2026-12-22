@@ -32,7 +32,8 @@ def source_texts():
     for cls in WIDGET_TYPES.values():
         found.add(cls.TITLE)
         for f in COMMON_FIELDS + cls.FIELDS:
-            found |= {f[k] for k in i18n._FIELD_TEXTS if f.get(k)}
+            for text in (f[k] for k in i18n._FIELD_TEXTS if f.get(k)):
+                found |= set(text.values()) if isinstance(text, dict) else {text}
             found |= {label for _value, label in f.get("options", [])}
     return found
 

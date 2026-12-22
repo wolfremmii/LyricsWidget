@@ -77,7 +77,8 @@ HTTP requests use the standard `urllib`.
 - `dominant_color` groups the pixels of a 40×40 thumbnail by hue and prefers colorful ones. `tone` then keeps
   the hue but sets a fixed luminance, so text stays readable on any cover. `Tint` flows from one cover color
   to the next in 0.6 s.
-- To add a style, add its id to `STYLE_OPTIONS` and `style_of`, its colors to `StylePalette`, and a branch in
+- To add a style, add its id to `STYLE_OPTIONS` and `style_of`, its descriptions to `WIDGET_HINTS` and
+  `FULLSCREEN_HINTS`, its colors to `StylePalette`, and a branch in
   `FullscreenView._metrics`.
 
 ### Interface language

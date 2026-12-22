@@ -16,6 +16,22 @@ from .draw import Palette, _mix
 
 STANDARD, COVER, GREEN = "standard", "cover", "green"
 STYLE_OPTIONS = [(STANDARD, "standard"), (COVER, "cover color"), (GREEN, "dark and green")]
+# descriptions of the chosen style in the settings
+WIDGET_HINTS = {
+    STANDARD: "Dark gray card with a blue-gray progress bar. You can change the colors below.",
+    COVER: "The card takes the main color of the cover, so it changes with every song. In the lyrics the current "
+           "line is white and the next ones are dark.",
+    GREEN: "Almost black card with a green progress bar, the same for every song. In the lyrics the current line "
+           "is green and the others are gray.",
+}
+FULLSCREEN_HINTS = {
+    STANDARD: "The background is a blurred cover. The cover and the buttons are on the left, the lyrics are on the "
+              "right.",
+    COVER: "The whole screen takes the color of the cover, and large lyrics fill almost all of it. A small cover, "
+           "the title and the buttons are at the bottom.",
+    GREEN: "Black background with a large cover on the left and the lyrics on the right. The title, the buttons and "
+           "a green progress bar are at the bottom.",
+}
 
 WHITE, BLACK = QColor(255, 255, 255), QColor(0, 0, 0)
 ACCENT_GREEN = QColor(30, 215, 96)

@@ -58,7 +58,9 @@ def tr_field(field: dict) -> dict:
     """A copy of a settings field description with its visible texts translated."""
     out = dict(field)
     for key in _FIELD_TEXTS:
-        if out.get(key):
+        if isinstance(out.get(key), dict):  # a hint for every option
+            out[key] = {value: tr(text) for value, text in out[key].items()}
+        elif out.get(key):
             out[key] = tr(out[key])
     if "options" in out:
         out["options"] = [(value, tr(label)) for value, label in out["options"]]

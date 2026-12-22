@@ -2,6 +2,7 @@
 
 kind: text | bool | choice | slider (min/max/step/unit/factor, fallback) | seconds | font | color | action
 Layout: {"section": "Card title", "tab": "Tab"} starts a card (and a tab).
+"hint" is a text below the field, or {value: text} to describe the chosen option of a choice.
 "enabled_if": "key" follows a switch, "enabled_if": ("key", value) requires a particular value.
 """
 from __future__ import annotations
@@ -229,7 +230,7 @@ def make_field(f: dict, cfg: dict, on_set, on_action) -> QWidget:
 def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, section_label=None):
     """Fills a QFormLayout with fields. Fields with enabled_if follow the value of another field.
     Returns a function to call after every change (it updates enabled_if)."""
-    deps = []
+    deps, live_hints = [], []
     for f in fields:
         if "section" in f:
             if section_label is not None:
@@ -243,13 +244,17 @@ def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, se
             form.addRow(field)  # switches and buttons take the full width
         parts = [field] + ([label] if label is not None else [])
         if f.get("hint"):
-            hint = hint_label(f["hint"])
+            hint = hint_label("" if isinstance(f["hint"], dict) else f["hint"])
+            if isinstance(f["hint"], dict):
+                live_hints.append((f, hint))
             form.addRow("", hint) if label is not None else form.addRow(hint)
             parts.append(hint)
         if f.get("enabled_if"):
             deps.append((f["enabled_if"], parts))
 
     def update_deps():
+        for f, lb in live_hints:  # an unknown value is shown as the first option, like in the list itself
+            lb.setText(f["hint"].get(cfg.get(f["key"])) or f["hint"][f["options"][0][0]])
         for dep, ws in deps:
             on = cfg.get(dep[0]) == dep[1] if isinstance(dep, tuple) else bool(cfg.get(dep))
             for x in ws:
