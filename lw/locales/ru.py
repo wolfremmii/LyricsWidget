@@ -82,7 +82,16 @@ STRINGS = {
     # “now playing” widget
     "Now Playing": "Сейчас играет",
     "Appearance": "Вид",
-    "Colors": "Цвета",
+    "Style": "Стиль",
+    "Player and lyrics": "Плеер и текст",
+    "Full screen": "Полный экран",
+    "Full-screen style": "Стиль полного экрана",
+    "standard": "стандартный",
+    "cover color": "цвет обложки",
+    "dark and green": "тёмный с зелёным",
+    "“Cover color” changes the background with every song":
+        "«Цвет обложки» меняет фон с каждой песней",
+    "Colors of the standard style": "Цвета стандартного стиля",
     "Background": "Фон",
     "Accent": "Акцент",
     "progress bar, current lyrics line, repeat button": "прогресс, текущая строка текста, кнопка повтора",

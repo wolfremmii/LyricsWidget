@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6 (2026-12-22)
+
+### Added
+
+- Two new styles, chosen separately for the widget and for full screen: **cover color**, where the background
+  follows the cover of the current song, and **dark and green**. Both have a round play button, bold lyrics
+  and, in full screen, a bar with the controls at the bottom. The standard style remains the default.
+
 ## 2.5 (2026-12-17)
 
 ### Added

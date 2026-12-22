@@ -15,8 +15,10 @@ from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QGuiApplication
 
 from ..draw import (C_BORDER, DEFAULT_ACCENT, DEFAULT_BG, DEFAULT_TEXT, Palette, _mix, crop_spotify_thumb, draw_expand,
                     draw_headphones, draw_next,
-                    draw_note, draw_pause, draw_play, draw_prev, draw_repeat, draw_weather, fmt_time, font)
+                    draw_note, draw_pause, draw_play, draw_play_disc, draw_prev, draw_repeat, draw_skip, draw_weather,
+                    fmt_time, font)
 from .. import lyrics as lyrics_mod
+from .. import styles
 from ..i18n import format_date, tr
 from ..lyrics import Lyrics
 from ..media import TrackState
@@ -34,6 +36,11 @@ BTN = {"repeat": QPointF(295, CTRL_Y), "prev": QPointF(331, CTRL_Y),
        "toggle": QPointF(367, CTRL_Y), "next": QPointF(403, CTRL_Y)}
 FULL_BTN = QPointF(COVER.right() - 20, COVER.bottom() - 20)  # "full screen": in the corner of the cover,
 FULL_R = 14.0                                                # visible only when hovering over the widget
+# the same column in the "cover" and "green" styles (styles.py): the play button is a disc in the center
+STYLED_CTRL_Y = 184.0
+STYLED_BTN = {"prev": QPointF(306, STYLED_CTRL_Y), "toggle": QPointF(350, STYLED_CTRL_Y),
+              "next": QPointF(394, STYLED_CTRL_Y), "repeat": QPointF(440, STYLED_CTRL_Y)}
+DISC_R = 20.0
 LYR_X, LYR_W = 32.0, 410.0
 LYR_ANCHOR = 104.0
 LYR_GAP = 10.5
@@ -137,6 +144,8 @@ class NowPlayingWidget(BaseWidget):
     TITLE = "Now Playing"
     BASE_W, BASE_H = W, H
     DEFAULTS = {
+        "style": styles.STANDARD,
+        "fullscreen_style": styles.STANDARD,
         "font_family": "Segoe UI",
         "bg_opacity": 246 / 255,       # opacity of the card background
         "corner_radius": 15,           # corner radius of the card
@@ -152,13 +161,22 @@ class NowPlayingWidget(BaseWidget):
         "battery_in_player": True,     # battery of connected Bluetooth headphones in the corner of the player
     }
     FIELDS = [
-        {"section": "Colors", "tab": "Appearance"},
-        {"key": "color_bg", "label": "Background", "kind": "color", "default": DEFAULT_BG},
+        {"section": "Style", "tab": "Appearance"},
+        {"key": "style", "label": "Player and lyrics", "panel_label": "Style", "kind": "choice",
+         "options": styles.STYLE_OPTIONS},
+        {"key": "fullscreen_style", "label": "Full screen", "kind": "choice", "options": styles.STYLE_OPTIONS,
+         "hint": "“Cover color” changes the background with every song"},
+        {"section": "Colors of the standard style"},
+        {"key": "color_bg", "label": "Background", "kind": "color", "default": DEFAULT_BG,
+         "enabled_if": ("style", styles.STANDARD)},
         {"key": "color_accent", "label": "Accent", "kind": "color", "default": DEFAULT_ACCENT,
+         "enabled_if": ("style", styles.STANDARD),
          "hint": "progress bar, current lyrics line, repeat button"},
         {"key": "color_text", "label": "Text", "kind": "color", "default": DEFAULT_TEXT,
+         "enabled_if": ("style", styles.STANDARD),
          "hint": "title and buttons; the artist, time and lyrics lines use shades of this color"},
-        {"key": "reset_colors", "label": "", "kind": "action", "text": "Reset colors"},
+        {"key": "reset_colors", "label": "", "kind": "action", "text": "Reset colors",
+         "enabled_if": ("style", styles.STANDARD)},
         {"section": "Shape and font"},
         {"key": "corner_radius", "label": "Corner radius", "kind": "slider", "min": 0, "max": 40, "step": 1,
          "unit": " px"},
@@ -182,7 +200,7 @@ class NowPlayingWidget(BaseWidget):
         {"key": "lyrics_offset_ms", "label": "Lyrics offset", "kind": "seconds", "min": -5.0, "max": 5.0,
          "step": 0.25, "hint": "above zero: lines appear earlier; below zero: later"},
     ]
-    EDIT_KEYS = ["layer", "size", "size_top", "color_bg", "color_accent", "color_text", "reset_colors",
+    EDIT_KEYS = ["style", "layer", "size", "size_top", "color_bg", "color_accent", "color_text", "reset_colors",
                  "corner_radius", "bg_opacity", "compact"]
 
     def __init__(self, cfg: dict, manager):
@@ -204,7 +222,12 @@ class NowPlayingWidget(BaseWidget):
         self.hover = None
         self.error = None
         self.expanded = False
-        self.pal = Palette(cfg)
+        self.style = styles.style_of(cfg)
+        self.tint = styles.Tint()       # color of the current cover for the "cover" style
+        self.cover_color = QColor(styles.NO_COVER)
+        self.idle_color = QColor(styles.NO_COVER)
+        self.lyr_bg_t = 1.0 if self.mode == "lyrics" else 0.0  # 0: card background, 1: background of the lyrics
+        self.pal = self._make_palette()
         self.full_btn_alpha = 0.0       # visibility of the full-screen button on the cover
         self.eq_level = 0.0             # equalizer level in the bar: 1 while playing, 0 when paused
         self.battery: list = []         # connected headphones with a battery level
@@ -226,12 +249,23 @@ class NowPlayingWidget(BaseWidget):
         self.timer.timeout.connect(self.tick)
         self.timer.start(16)
 
+    @property
+    def styled(self) -> bool:
+        return self.style != styles.STANDARD
+
+    @property
+    def buttons(self) -> dict:
+        return STYLED_BTN if self.styled else BTN
+
+    def _make_palette(self) -> Palette:
+        return styles.StylePalette(self.style, self.tint.color) if self.styled else Palette(self.cfg)
+
     def _make_fonts(self):
         fam = self.cfg.get("font_family") or "Segoe UI"
-        self.f_title = font(fam, 19, QFont.Bold)
+        self.f_title = font(fam, 21 if self.styled else 19, QFont.Bold)
         self.f_artist = font(fam, 15)
-        self.f_time = font(fam, 18)
-        self.f_lyr = font(fam, LYR_PX)
+        self.f_time = font(fam, 13 if self.styled else 18)
+        self.f_lyr = font(fam, LYR_PX, QFont.Bold if self.styled else QFont.Normal)
         self.f_lyr_b = font(fam, LYR_PX, QFont.Bold)
         self.f_status = font(fam, 15)
         self.f_s_title = font(fam, 13, QFont.Bold)
@@ -312,7 +346,13 @@ class NowPlayingWidget(BaseWidget):
             self._make_fonts()
             self._layout_lyrics()
         elif key in COLOR_KEYS:
-            self.pal = Palette(self.cfg)
+            self.pal = self._make_palette()
+        elif key == "style":
+            self.style = styles.style_of(self.cfg)
+            self.pal = self._make_palette()
+            self._make_fonts()
+            self._layout_lyrics()
+            self.fade = 0.0
         elif key == "compact":
             self.expanded = False
             self.fade = 0.0
@@ -323,7 +363,7 @@ class NowPlayingWidget(BaseWidget):
         if name == "reset_colors":
             for k in COLOR_KEYS:
                 self.cfg[k] = None
-            self.pal = Palette(self.cfg)
+            self.pal = self._make_palette()
             self.update()
             self.manager.notify(self.cfg["id"])
         else:
@@ -409,6 +449,7 @@ class NowPlayingWidget(BaseWidget):
                     img = crop_spotify_thumb(img)
                 side = min(img.width(), img.height())
                 self.cover_src = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
+        self.cover_color = styles.dominant_color(self.cover_src)
         self._rescale_cover()
 
     def _rescale_cover(self):
@@ -435,6 +476,7 @@ class NowPlayingWidget(BaseWidget):
     def on_idle(self, last_track, cover_bytes):
         self.last_track = last_track
         self.idle_cover = None
+        self.idle_color = QColor(styles.NO_COVER)
         if cover_bytes:
             img = QImage.fromData(cover_bytes)
             if not img.isNull():
@@ -443,6 +485,7 @@ class NowPlayingWidget(BaseWidget):
                 side = min(img.width(), img.height())
                 img = img.copy((img.width() - side) // 2, (img.height() - side) // 2, side, side)
                 img = img.scaled(160, 160, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self.idle_color = styles.dominant_color(img)
                 self.idle_cover = QPixmap.fromImage(img)
         self.update()
 
@@ -505,6 +548,17 @@ class NowPlayingWidget(BaseWidget):
         if self.fade < 1.0:
             self.fade = min(1.0, self.fade + dt / 0.18)
         animating = self.fade < 1.0
+        if self.style == styles.COVER:  # the background flows into the color of the new cover
+            self.tint.aim(self.idle_color if self.idle else self.cover_color)
+            if self.tint.step(dt):
+                animating = True
+                self.pal = self._make_palette()
+        want_bg = 1.0 if self.mode == "lyrics" and not self.idle else 0.0
+        if self.lyr_bg_t != want_bg:
+            step = dt / 0.25
+            self.lyr_bg_t = min(want_bg, self.lyr_bg_t + step) if want_bg > self.lyr_bg_t \
+                else max(want_bg, self.lyr_bg_t - step)
+            animating = animating or self.styled
         # button on the cover: visible while the cursor is over the widget (in player mode)
         want = 1.0 if (self.underMouse() and self.mode == "player" and not self.collapsed
                        and not self.idle and not self.editing) else 0.0
@@ -546,6 +600,8 @@ class NowPlayingWidget(BaseWidget):
     # ───────────── painting ─────────────
     def _card_color(self) -> QColor:
         c = QColor(self.pal.bg)
+        if self.styled and not self.collapsed and self.lyr_bg_t > 0:
+            c = _mix(c, self.pal.lyr_bg, smooth(self.lyr_bg_t))
         c.setAlpha(int(255 * min(1.0, max(0.0, float(self.cfg.get("bg_opacity", 246 / 255))))))
         return c
 
@@ -600,7 +656,8 @@ class NowPlayingWidget(BaseWidget):
 
     def _paint_player(self, p: QPainter):
         st, pal = self.state, self.pal
-        self._paint_cover(p, COVER, self.radius * 0.8, 2.4)
+        styled = self.styled
+        self._paint_cover(p, COVER, self.radius * (0.4 if styled else 0.8), 2.4)
         title, artist = self._titles()
 
         col_w = COL_X1 - COL_X0
@@ -623,7 +680,7 @@ class NowPlayingWidget(BaseWidget):
         p.setBrush(pal.track)
         p.drawRoundedRect(QRectF(COL_X0, BAR_Y - bh / 2, col_w, bh), bh / 2, bh / 2)
         if frac > 0:
-            p.setBrush(pal.fill)
+            p.setBrush(pal.fill_hover if hov else pal.fill)
             p.drawRoundedRect(QRectF(COL_X0, BAR_Y - bh / 2, max(bh, col_w * frac), bh), bh / 2, bh / 2)
         if hov:
             p.setBrush(pal.icon)
@@ -641,14 +698,21 @@ class NowPlayingWidget(BaseWidget):
                 return QColor(base).darker(125)
             return pal.icon_hover if self.hover == name else base
 
+        btn = self.buttons
         rep_on = st.repeat in (1, 2)
         rep_base = pal.accent if rep_on else pal.dim
         if self.hover == "repeat":
             rep_base = QColor(rep_base).lighter(125)
-        draw_repeat(p, BTN["repeat"], rep_base, one=(st.repeat == 1))
-        draw_prev(p, BTN["prev"], col("prev"))
-        (draw_pause if st.playing else draw_play)(p, BTN["toggle"], col("toggle"))
-        draw_next(p, BTN["next"], col("next"))
+        draw_repeat(p, btn["repeat"], rep_base, one=(st.repeat == 1))
+        if styled:
+            draw_skip(p, btn["prev"], col("prev"), -1)
+            r = DISC_R + (1.0 if self.hover == "toggle" else 0.0)
+            draw_play_disc(p, btn["toggle"], r, st.playing, col("toggle", styles.WHITE), styles.BLACK)
+            draw_skip(p, btn["next"], col("next"))
+        else:
+            draw_prev(p, btn["prev"], col("prev"))
+            (draw_pause if st.playing else draw_play)(p, btn["toggle"], col("toggle"))
+            draw_next(p, btn["next"], col("next"))
         self._paint_full_button(p)
         self._paint_corner_weather(p)
 
@@ -757,7 +821,10 @@ class NowPlayingWidget(BaseWidget):
             c = pal.icon_hover if self.hover == "idle_play" else pal.icon
             if self.press and self.press["target"] == "idle_play":
                 c = QColor(c).darker(125)
-            draw_play(p, I_PLAY, c)
+            if self.styled:
+                draw_play_disc(p, I_PLAY, DISC_R, False, styles.WHITE, styles.BLACK)
+            else:
+                draw_play(p, I_PLAY, c)
 
     def _paint_lyrics(self, p: QPainter):
         pal = self.pal
@@ -808,7 +875,7 @@ class NowPlayingWidget(BaseWidget):
                 p.translate(-LYR_X, -cy)
             moved = path.translated(LYR_X, dy)
             p.fillPath(moved, color)
-            if e > 0:
+            if e > 0 and not self.styled:  # in the other styles every line is bold already
                 p.strokePath(moved, QPen(color, BOLD_PEN * e, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.restore()
         p.restore()
@@ -842,7 +909,7 @@ class NowPlayingWidget(BaseWidget):
                        QFontMetricsF(self.f_s_sub).elidedText(format_date(), Qt.ElideRight, w))
             return
 
-        self._paint_cover(p, S_COVER, self.radius * 0.47, 1.0)
+        self._paint_cover(p, S_COVER, self.radius * (0.27 if self.styled else 0.47), 1.0)
 
         st = self.state
         w = EQ_X0 - 8 - S_X0  # room for the equalizer on the right
@@ -902,8 +969,9 @@ class NowPlayingWidget(BaseWidget):
                 return "idle_play"
             return "card"
         if self.mode == "player":
-            for name, c in BTN.items():
-                if abs(pt.x() - c.x()) <= 16 and abs(pt.y() - c.y()) <= 16:
+            for name, c in self.buttons.items():
+                reach = DISC_R + 2 if self.styled and name == "toggle" else 16
+                if abs(pt.x() - c.x()) <= reach and abs(pt.y() - c.y()) <= reach:
                     return name
             if (pt - FULL_BTN).manhattanLength() <= FULL_R + 6:
                 return "fullscreen"
@@ -977,6 +1045,14 @@ class NowPlayingWidget(BaseWidget):
         comp.setCheckable(True)
         comp.setChecked(bool(self.cfg.get("compact")))
         comp.toggled.connect(lambda on: self.set_value("compact", on))
+
+        for key, title in (("style", tr("Style")), ("fullscreen_style", tr("Full-screen style"))):
+            sub = m.addMenu(title)
+            for val, label in styles.STYLE_OPTIONS:
+                a = sub.addAction(tr(label))
+                a.setCheckable(True)
+                a.setChecked(styles.style_of(self.cfg, key) == val)
+                a.triggered.connect(lambda _=False, v=val, k=key: self.set_value(k, v))
 
         key = self.size_key()
         size = m.addMenu(tr("Size on top of windows") if key == "size_top" else tr("Size on the desktop"))

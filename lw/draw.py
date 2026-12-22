@@ -78,6 +78,8 @@ class Palette:
             self.fill, self.lyr_cur, self.accent = C_FILL, C_LYR_CUR, C_ACCENT
         else:
             self.fill, self.lyr_cur, self.accent = acc, _scale(acc, 1.16), _scale(acc, 1.085)
+        self.lyr_bg = self.bg           # other styles use a separate background for lyrics (styles.py)
+        self.fill_hover = self.fill
 
 
 def font(fam: str, px: int, weight=QFont.Normal) -> QFont:
@@ -151,6 +153,33 @@ def draw_pause(p, c, color):
 def draw_play(p, c, color):
     x, y = c.x(), c.y()
     _tri(p, [(x - 5.5, y - 8.5), (x + 8.5, y), (x - 5.5, y + 8.5)], color, 2.6)
+
+
+def draw_skip(p, c, color, direction=1, s=1.0):
+    """Next (direction 1) or previous (-1) track: a triangle and a bar."""
+    p.save()
+    p.translate(c)
+    p.scale(s * direction, s)
+    _tri(p, [(-6, -6), (3.6, 0), (-6, 6)], color, 2.0)
+    p.setPen(Qt.NoPen)
+    p.drawRoundedRect(QRectF(5.2, -7, 2.6, 14), 1.2, 1.2)
+    p.restore()
+
+
+def draw_play_disc(p, c, r, playing, disc, icon):
+    """Round play/pause button: a disc with an icon in a contrasting color."""
+    p.setPen(Qt.NoPen)
+    p.setBrush(disc)
+    p.drawEllipse(c, r, r)
+    p.save()
+    p.translate(c)
+    s = r / 23
+    p.scale(s, s)
+    if playing:
+        draw_pause(p, QPointF(0, 0), icon)
+    else:
+        draw_play(p, QPointF(0.6, 0), icon)
+    p.restore()
 
 
 def draw_headphones(p, c, color, s=1.0, width=1.7):

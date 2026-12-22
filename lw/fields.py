@@ -2,6 +2,7 @@
 
 kind: text | bool | choice | slider (min/max/step/unit/factor, fallback) | seconds | font | color | action
 Layout: {"section": "Card title", "tab": "Tab"} starts a card (and a tab).
+"enabled_if": "key" follows a switch, "enabled_if": ("key", value) requires a particular value.
 """
 from __future__ import annotations
 
@@ -249,9 +250,10 @@ def build_form(form: QFormLayout, fields: list, cfg: dict, on_set, on_action, se
             deps.append((f["enabled_if"], parts))
 
     def update_deps():
-        for dep_key, ws in deps:
+        for dep, ws in deps:
+            on = cfg.get(dep[0]) == dep[1] if isinstance(dep, tuple) else bool(cfg.get(dep))
             for x in ws:
-                x.setEnabled(bool(cfg.get(dep_key)))
+                x.setEnabled(on)
 
     update_deps()
     return update_deps

@@ -12,7 +12,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable
-SCENARIOS = ["test_layers.py", "test_edit_bounds.py", "test_screens.py", "test_battery.py", "test_i18n.py"]
+SCENARIOS = ["test_layers.py", "test_edit_bounds.py", "test_screens.py", "test_styles.py", "test_battery.py",
+             "test_i18n.py"]
 if "--no-net" not in sys.argv:
     SCENARIOS.append("test_lyrics_net.py")
 

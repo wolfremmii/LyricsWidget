@@ -40,6 +40,8 @@ tracks that have no lyrics in the player itself.
 - **Full-screen mode** with a blurred cover in the background. Click a line to seek to it.
 - **Idle screen** with a clock, the date, the weather and the last played track.
 - **High-quality cover art** from iTunes and Deezer, used only when it matches the player's image.
+- **Three styles,** chosen separately for the widget and for full screen: standard, cover color and dark
+  with green.
 - **Customizable.** Size, colors, corner radius, opacity and font can be edited directly on screen.
 - **English and Russian interface**, selected automatically from the Windows language.
 
@@ -49,6 +51,19 @@ tracks that have no lyrics in the player itself.
 <p align="center">
   <img src="assets/screenshots/idle.png" width="420" alt="Idle screen with a clock, weather and the last played track">
   <img src="assets/screenshots/compact.png" width="420" alt="Compact bar">
+</p>
+
+### Styles
+
+The style is set in the settings (**Now Playing** → **Appearance**) or in the right-click menu. Custom colors
+apply to the standard style of the widget.
+
+<p align="center">
+  <img src="assets/screenshots/style-cover.png" width="420" alt="Cover color style: the card takes its color from the cover">
+  <img src="assets/screenshots/style-green.png" width="420" alt="Dark and green style">
+</p>
+<p align="center">
+  <img src="assets/screenshots/fullscreen-cover.png" width="860" alt="Full-screen mode in the cover color style: large lyrics and a bar with the controls">
 </p>
 
 ## Installation
@@ -86,7 +101,7 @@ launching it again opens the settings.
 | Drag the widget | Move it; the position is remembered |
 | Click the progress bar | Seek, if the player supports it |
 | Mouse wheel over the lyrics | Scroll; the view returns to the current line after a few seconds |
-| Right-click | Menu: always on top, compact mode, size, lyrics offset, editing, settings |
+| Right-click | Menu: always on top, compact mode, style, size, lyrics offset, editing, settings |
 | Click the note in the system tray | Open the settings |
 
 **Full-screen mode:** click a line to seek to it, <kbd>Space</kbd> to pause, <kbd>←</kbd> and

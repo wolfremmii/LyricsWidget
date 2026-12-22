@@ -28,6 +28,7 @@ supports several widgets.
 | `lw/weather.py` | Open-Meteo geocoder and current weather, every 15 minutes |
 | `lw/battery.py`, `lw/buds.py` | Battery of Bluetooth devices known to Windows; battery of headphones by part |
 | `lw/draw.py` | Standard theme, `Palette`, icons drawn as paths, application icon and `.ico` |
+| `lw/styles.py` | The "cover" and "green" styles: colors, the main color of a cover |
 | `lw/widgets/` | Widget registry `WIDGET_TYPES`, `base.py`, `now_playing.py`, `battery_widget.py` |
 | `lw/settings.py`, `lw/fields.py`, `lw/editor.py` | Settings window, fields built from descriptions, edit panel |
 | `lw/fullscreen.py` | Full-screen mode |
@@ -64,7 +65,20 @@ HTTP requests use the standard `urllib`.
   `WIDGET_TYPES`.
 - The settings page is built from `FIELDS`. `{"section": ..., "tab": ...}` starts a card and a tab. Field
   kinds: text, bool, choice, slider, seconds, font, color, action. `enabled_if` makes a field depend on
-  another one, `fallback` takes the value of another key, and `panel_label` is the label in the edit panel.
+  another one (`"key"` for a switch, `("key", value)` for a particular value), `fallback` takes the value of another key, and `panel_label` is the label in the edit panel.
+
+### Styles
+
+- The keys `style` (widget) and `fullscreen_style` are independent; `standard` is the default, and an unknown
+  value falls back to it. The colors from the settings apply only to the standard style of the widget.
+- `StylePalette` has the same attributes as `draw.Palette`, so most of the painting code is shared. The
+  layout of the buttons differs (`STYLED_BTN`, `NowPlayingWidget.buttons`). In full screen the styled looks are
+  painted by `_paint_styled` and `_paint_bar`, and the bar is not repainted while the lyrics scroll.
+- `dominant_color` groups the pixels of a 40×40 thumbnail by hue and prefers colorful ones. `tone` then keeps
+  the hue but sets a fixed luminance, so text stays readable on any cover. `Tint` flows from one cover color
+  to the next in 0.6 s.
+- To add a style, add its id to `STYLE_OPTIONS` and `style_of`, its colors to `StylePalette`, and a branch in
+  `FullscreenView._metrics`.
 
 ### Interface language
 
@@ -173,7 +187,7 @@ Run all checks, or skip the ones that need lrclib.net with `--no-net`:
 .venv\Scripts\python.exe tests\run_all.py
 ```
 
-The scenarios in `tests/test_*.py` cover layers, editing and screen bounds, screens and settings, the
+The scenarios in `tests/test_*.py` cover layers, editing and screen bounds, screens and settings, styles, the
 battery widget, the interface language and the choice of lyrics, followed by a comparison with the
 reference image. Windows appear on the screen for a few seconds and the cursor moves. User settings are
 not modified. Add new checks to this folder.
